@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --cta:#4361EE; --ink:#0F0F0F; --muted:#6B7280; --line:#DFE6EF; --soft:#EEF2F7; --bad:#C62F30; --good:#0A7D1E; }
+  body { width: 300px; margin: 0; font: 14px/1.45 Inter, system-ui, sans-serif; color: var(--ink); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid var(--line); }
+  header img { height: 18px; }
+  main { padding: 16px; }
+  .btn { display:block; width:100%; border:0; border-radius:999px; padding:10px; font-weight:600; font-size:14px; cursor:pointer; color:#fff; background: linear-gradient(90deg,#4361EE,#4CC9F0); }
+  .btn.stop { background: var(--bad); }
+  .btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--bad); margin-right:6px; animation: p 1s infinite; }
+  @keyframes p { 50% { opacity:.3 } }
+  .box { background: var(--soft); border-radius: 12px; padding: 10px 12px; margin: 12px 0; font-size: 12px; }
+  a { color: var(--cta); }
+  label { display:flex; gap:6px; align-items:center; font-size:12px; margin: 10px 0; }
+</style>
+</head>
+<body>
+<header><img src="logo-flugia.svg" alt="FLUGIA"><span class="muted">Appels</span></header>
+<main id="app"></main>
+<script src="popup.js" type="module"></script>
+</body>
+</html>

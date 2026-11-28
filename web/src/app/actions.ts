@@ -1,0 +1,152 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import {
+  createInvite,
+  deleteCall,
+  getAiSettings,
+  getCall,
+  getViewer,
+  renameWorkspace,
+  saveAiSettings,
+  saveFollowUp,
+  setStepDone,
+  updateCallFields,
+} from "@/lib/data";
+import { generateFollowUp } from "@/lib/analysis/analyze";
+import type { AiSettings } from "@/lib/types";
+import { isDemo, supabaseServer } from "@/lib/supabase/server";
+
+async function viewerOrThrow() {
+  const v = await getViewer();
+  if (!v) throw new Error("Non connecté");
+  return v;
+}
+const assertAdmin = (role: string) => {
+  if (role === "member") throw new Error("Réservé aux administrateurs");
+};
+
+export async function toggleStep(stepId: string, done: boolean, callId: string) {
+  await viewerOrThrow();
+  await setStepDone(stepId, done);
+  revalidatePath(`/appels/${callId}`);
+}
+
+export async function removeCall(callId: string) {
+  await viewerOrThrow();
+  await deleteCall(callId);
+  revalidatePath("/appels");
+  redirect("/appels");
+}
+
+/** Correction manuelle d'une phrase du résumé (L'essentiel) ou du verdict. */
+export async function correctSummary(callId: string, index: number, text: string) {
+  await viewerOrThrow();
+  const call = await getCall(callId);
+  if (!call?.analysis) return;
+  const analysis = structuredClone(call.analysis);
+  if (index === -1) {
+    analysis.verdict_reason = text;
+    await updateCallFields(callId, { analysis, verdict_reason: text });
+  } else {
+    analysis.key_points[index] = text;
+    await updateCallFields(callId, { analysis });
+  }
+  revalidatePath(`/appels/${callId}`);
+}
+
+export async function correctOutcome(callId: string, outcome: "won" | "lost" | "uncertain") {
+  await viewerOrThrow();
+  await updateCallFields(callId, { outcome });
+  revalidatePath(`/appels/${callId}`);
+  revalidatePath("/appels");
+}
+
+export async function prepareFollowUp(callId: string) {
+  const v = await viewerOrThrow();
+  const call = await getCall(callId);
+  if (!call?.analysis || !call.transcript) throw new Error("Appel non analysé");
+  if (!process.env.ANTHROPIC_API_KEY) {
+    // Mode démo sans clé : kit construit à partir de l'analyse.
+    const a = call.analysis;
+    const first = a.prospect_name?.split(" ")[0] ?? "";
+    await saveFollowUp(callId, {
+      email_subject: `Suite à notre échange${a.prospect_company ? ` — ${a.prospect_company}` : ""}`,
+      email_body: `Bonjour ${first},\n\nMerci pour notre échange. Pour récapituler :\n${a.key_points
+        .slice(0, 3)
+        .map((p) => `• ${p}`)
+        .join("\n")}\n\nProchaines étapes de votre côté :\n${a.next_steps.prospect.map((p) => `• ${p}`).join("\n") || "• —"}\n\nBelle journée,\n${v.full_name}`,
+      short_message: `Merci ${first} pour l'échange ! Je vous envoie le récap par email. ${a.next_steps.rep[0] ?? ""}`.trim(),
+      promises: a.next_steps.rep,
+    });
+  } else {
+    const kit = await generateFollowUp(call.transcript, call.analysis, await getAiSettings(v.workspace.id));
+    await saveFollowUp(callId, kit);
+  }
+  revalidatePath(`/appels/${callId}`);
+}
+
+export async function saveAi(form: FormData) {
+  const v = await viewerOrThrow();
+  assertAdmin(v.role);
+  const tags = (k: string) =>
+    String(form.get(k) ?? "")
+      .split(/[\n,]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  const str = (k: string) => (String(form.get(k) ?? "").trim() || null);
+  const s: AiSettings = {
+    analysis_language: (form.get("analysis_language") as AiSettings["analysis_language"]) ?? "fr",
+    industry: str("industry"),
+    offers: str("offers")?.slice(0, 600) ?? null,
+    target_companies: tags("target_companies"),
+    target_roles: tags("target_roles"),
+    company_context: str("company_context"),
+    glossary: str("glossary"),
+    objection_taxonomy: tags("objection_taxonomy"),
+    persona: str("persona"),
+  };
+  await saveAiSettings(v.workspace.id, s);
+  revalidatePath("/reglages/ia");
+}
+
+export async function saveWorkspace(form: FormData) {
+  const v = await viewerOrThrow();
+  assertAdmin(v.role);
+  await renameWorkspace(v.workspace.id, String(form.get("name") ?? "").trim() || v.workspace.name);
+  revalidatePath("/", "layout");
+}
+
+export async function saveProfile(form: FormData) {
+  const v = await viewerOrThrow();
+  if (isDemo) return;
+  const sb = await supabaseServer();
+  await sb
+    .from("profiles")
+    .update({
+      full_name: String(form.get("full_name") ?? "").trim(),
+      ui_language: String(form.get("ui_language") ?? "auto"),
+      analytics_consent: form.get("analytics_consent") === "on",
+    })
+    .eq("user_id", v.user_id);
+  revalidatePath("/", "layout");
+}
+
+export async function makeInvite(role: "admin" | "member") {
+  const v = await viewerOrThrow();
+  assertAdmin(v.role);
+  const token = await createInvite(v.workspace.id, role);
+  return `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/invite/${token}`;
+}
+
+export async function switchWorkspace(id: string) {
+  (await cookies()).set("ws", id, { path: "/", maxAge: 60 * 60 * 24 * 365 });
+  revalidatePath("/", "layout");
+}
+
+export async function signOut() {
+  if (!isDemo) await (await supabaseServer()).auth.signOut();
+  redirect("/login");
+}

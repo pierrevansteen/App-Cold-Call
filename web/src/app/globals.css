@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+/* Identité FLUGIA (reprise de flugia.com) */
+@theme {
+  --color-ink: #0f0f0f;
+  --color-ink-2: #3f3f3f;
+  --color-muted: #6b7280;
+  --color-line: #dfe6ef;
+  --color-soft: #eef2f7;
+  --color-softer: #f6f8fb;
+  --color-main: #008cfc;
+  --color-cta: #4361ee;
+  --color-deep: #1334cb;
+  --color-cyan: #4cc9f0;
+  --color-good: #0a7d1e;
+  --color-good-bg: #e7f6ea;
+  --color-bad: #c62f30;
+  --color-bad-bg: #fdeded;
+  --color-warn: #b87700;
+  --color-warn-bg: #fff4dc;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius-card: 18px;
+}
+
+:root { color-scheme: light; }
+html, body { background: var(--color-softer); color: var(--color-ink); }
+body { font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased; }
+
+.bg-flugia { background: linear-gradient(90deg, #4361ee 0%, #4cc9f0 100%); }
+.text-flugia { background: linear-gradient(90deg, #4361ee, #4cc9f0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.card { background: #fff; border: 1px solid var(--color-line); border-radius: var(--radius-card); }
+.btn { display: inline-flex; align-items: center; gap: .5rem; border-radius: 999px; padding: .55rem 1rem; font-weight: 600; font-size: .875rem; transition: all .15s; }
+.btn-primary { background: var(--color-cta); color: #fff; }
+.btn-primary:hover { background: var(--color-deep); }
+.btn-ghost { border: 1px solid var(--color-line); background: #fff; color: var(--color-ink); }
+.btn-ghost:hover { border-color: var(--color-cta); color: var(--color-cta); }
+.chip { display: inline-flex; align-items: center; gap: .35rem; border-radius: 999px; padding: .15rem .6rem; font-size: .75rem; font-weight: 600; }
+.input { width: 100%; border: 1px solid var(--color-line); border-radius: 12px; padding: .6rem .8rem; font-size: .9rem; background: #fff; }
+.input:focus { outline: 2px solid color-mix(in srgb, var(--color-cta) 30%, transparent); border-color: var(--color-cta); }
+.label { font-size: .8rem; font-weight: 600; color: var(--color-ink-2); }

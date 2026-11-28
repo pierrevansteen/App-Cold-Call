@@ -1,0 +1,32 @@
+import { PageHeader } from "@/components/PageHeader";
+import { UploadForm } from "./UploadForm";
+import { isDemo } from "@/lib/supabase/server";
+
+export default function NewCall() {
+  return (
+    <>
+      <PageHeader title="Enregistrer un appel" />
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className="card p-6">
+          <span className="chip bg-soft text-cta">Recommandé</span>
+          <h2 className="mt-3 text-lg font-bold">Avec l&apos;extension Chrome</h2>
+          <ol className="mt-4 space-y-3 text-sm text-ink-2">
+            <li><b>1.</b> Installez l&apos;extension FLUGIA Appels depuis le Chrome Web Store.</li>
+            <li><b>2.</b> Cliquez sur l&apos;icône FLUGIA puis sur <b>Connecter mon compte</b>.</li>
+            <li><b>3.</b> Ouvrez votre Google Meet, Teams ou Zoom dans Chrome et cliquez sur <b>Démarrer l&apos;enregistrement</b>.</li>
+            <li><b>4.</b> À la fin de l&apos;appel, cliquez sur <b>Terminer</b> : l&apos;analyse arrive en quelques minutes.</li>
+          </ol>
+          <p className="mt-4 rounded-xl bg-softer p-3 text-xs text-muted">
+            Prévenez toujours votre interlocuteur que l&apos;appel est enregistré. L&apos;extension affiche un rappel au démarrage.
+          </p>
+          <a href="/extension/connect" className="btn btn-primary mt-5">Connecter l&apos;extension</a>
+        </section>
+        <section id="import" className="card p-6">
+          <h2 className="text-lg font-bold">Importer un enregistrement</h2>
+          <p className="mt-1 text-sm text-muted">MP3, M4A, WAV, WEBM ou MP4, 500 Mo maximum.</p>
+          <UploadForm disabled={isDemo} />
+        </section>
+      </div>
+    </>
+  );
+}
