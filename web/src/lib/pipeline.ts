@@ -24,9 +24,9 @@ export async function processCall(callId: string) {
 
     // 1. Transcription
     await setStatus("transcribing", { error: null });
-    const { data: file, error: dlErr } = await db.storage.from("recordings").download(call.audio_path);
-    if (dlErr || !file) throw new Error(`Enregistrement illisible : ${dlErr?.message}`);
-    const segments = await transcribe(file, file.type || "audio/webm", settings.analysis_language);
+    const { data: signed, error: sErr } = await db.storage.from("recordings").createSignedUrl(call.audio_path, 3600);
+    if (sErr || !signed) throw new Error(`Enregistrement illisible : ${sErr?.message}`);
+    const segments = await transcribe({ url: signed.signedUrl }, "audio/webm", settings.analysis_language);
     if (segments.length < 4) throw new Error("Appel trop court ou inaudible pour être analysé.");
 
     // 2. Analyse
