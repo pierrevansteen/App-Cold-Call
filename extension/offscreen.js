@@ -51,24 +51,33 @@ function stop() {
 async function upload() {
   const { rec = {} } = await chrome.storage.session.get("rec");
   const blob = new Blob(chunks, { type: "audio/webm" });
-  const form = new FormData();
-  form.append("audio", blob, "appel.webm");
-  form.append("platform", rec.platform ?? "other");
-  form.append("title", (rec.title ?? "Appel").replace(/ - (Google Meet|Zoom|Microsoft Teams).*$/, ""));
-  form.append("started_at", rec.startedAt ?? new Date().toISOString());
+  const auth = { Authorization: `Bearer ${rec.token}`, "Content-Type": "application/json" };
+  const fail = (error) => chrome.runtime.sendMessage({ type: "failed", error });
+  const meta = {
+    platform: rec.platform ?? "other",
+    title: (rec.title ?? "Appel").replace(/ - (Google Meet|Zoom|Microsoft Teams).*$/, ""),
+    started_at: rec.startedAt ?? new Date().toISOString(),
+  };
 
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const res = await fetch(`${rec.apiBase}/api/extension/upload`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${rec.token}` },
-        body: form,
-      });
-      const json = await res.json().catch(() => ({}));
-      if (res.ok) return chrome.runtime.sendMessage({ type: "uploaded", url: json.url });
-      if (res.status < 500) return chrome.runtime.sendMessage({ type: "failed", error: json.error ?? `Erreur ${res.status}` });
+      // 1. Création de l'appel + URL d'envoi directe vers le stockage
+      const r1 = await fetch(`${rec.apiBase}/api/extension/upload`, { method: "POST", headers: auth, body: JSON.stringify(meta) });
+      const j1 = await r1.json().catch(() => ({}));
+      if (!r1.ok) {
+        if (r1.status < 500) return fail(j1.error ?? `Erreur ${r1.status}`);
+        throw new Error(String(r1.status));
+      }
+      // 2. Envoi du fichier (aucune limite de taille côté app)
+      const r2 = await fetch(j1.uploadUrl, { method: "PUT", headers: { "Content-Type": "audio/webm" }, body: blob });
+      if (!r2.ok) throw new Error(`upload ${r2.status}`);
+      // 3. Lancement de l'analyse
+      const r3 = await fetch(`${rec.apiBase}/api/extension/upload/complete`, { method: "POST", headers: auth, body: JSON.stringify({ id: j1.id }) });
+      const j3 = await r3.json().catch(() => ({}));
+      if (r3.ok) return chrome.runtime.sendMessage({ type: "uploaded", url: j3.url });
+      if (r3.status < 500) return fail(j3.error ?? `Erreur ${r3.status}`);
     } catch {}
     await new Promise((r) => setTimeout(r, attempt * 3000));
   }
-  chrome.runtime.sendMessage({ type: "failed", error: "Envoi impossible. Vérifiez votre connexion." });
+  fail("Envoi impossible. Vérifiez votre connexion.");
 }

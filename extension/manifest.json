@@ -3,22 +3,42 @@
   "name": "FLUGIA Appels",
   "description": "Enregistrez vos appels Google Meet, Teams et Zoom et recevez résumé, coaching et email de suivi.",
   "version": "1.0.0",
-  "action": { "default_popup": "popup.html", "default_title": "FLUGIA Appels", "default_icon": "icon128.png" },
-  "icons": { "128": "icon128.png" },
-  "background": { "service_worker": "background.js", "type": "module" },
-  "permissions": ["tabCapture", "offscreen", "storage", "activeTab"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "FLUGIA Appels",
+    "default_icon": "icon128.png"
+  },
+  "icons": {
+    "128": "icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "tabCapture",
+    "offscreen",
+    "storage",
+    "activeTab"
+  ],
   "host_permissions": [
     "https://meet.google.com/*",
     "https://teams.microsoft.com/*",
     "https://teams.live.com/*",
     "https://*.zoom.us/*",
-    "https://appels.flugia.com/*",
-    "http://localhost:3000/*"
+    "https://app-cold-call.vercel.app/*",
+    "http://localhost:3000/*",
+    "https://*.supabase.co/*"
   ],
   "content_scripts": [
     {
-      "matches": ["https://appels.flugia.com/extension/connect*", "http://localhost:3000/extension/connect*"],
-      "js": ["connect.js"]
+      "matches": [
+        "https://app-cold-call.vercel.app/extension/connect*",
+        "http://localhost:3000/extension/connect*"
+      ],
+      "js": [
+        "connect.js"
+      ]
     }
   ]
 }

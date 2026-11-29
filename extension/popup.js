@@ -1,7 +1,7 @@
 import { platformOf } from "./platform.js";
 
 const app = document.getElementById("app");
-const DEFAULT_BASE = "https://appels.flugia.com";
+const DEFAULT_BASE = "https://app-cold-call.vercel.app";
 const PLATFORM_NAME = { meet: "Google Meet", teams: "Microsoft Teams", zoom: "Zoom" };
 
 const fmt = (ms) => {
