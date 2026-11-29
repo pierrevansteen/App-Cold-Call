@@ -5,7 +5,7 @@ import type { Segment } from "./schema";
  * Le commercial est identifié comme le locuteur du canal micro (canal 0) quand l'extension
  * envoie un audio stéréo (gauche = micro, droite = onglet) ; sinon le premier locuteur.
  */
-export async function transcribe(audio: ArrayBuffer | Blob, mime: string, language = "fr"): Promise<Segment[]> {
+export async function transcribe(audio: ArrayBuffer | Blob | { url: string }, mime: string, language = "fr"): Promise<Segment[]> {
   const key = process.env.DEEPGRAM_API_KEY;
   if (!key) throw new Error("DEEPGRAM_API_KEY manquante");
 
@@ -20,8 +20,8 @@ export async function transcribe(audio: ArrayBuffer | Blob, mime: string, langua
   });
   const res = await fetch(`https://api.deepgram.com/v1/listen?${params}`, {
     method: "POST",
-    headers: { Authorization: `Token ${key}`, "Content-Type": mime },
-    body: audio,
+    headers: { Authorization: `Token ${key}`, "Content-Type": "url" in audio ? "application/json" : mime },
+    body: "url" in audio ? JSON.stringify({ url: audio.url }) : audio,
   });
   if (!res.ok) throw new Error(`Deepgram ${res.status}: ${await res.text()}`);
   const data = await res.json();
