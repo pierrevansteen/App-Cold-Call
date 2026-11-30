@@ -3,6 +3,7 @@ import { supabaseAdmin } from "../supabase/server";
 import { keywordsFor, rolesForTitle, titleMatches } from "./roles";
 import { detectLanguage, industryFromNaf, looksLikeAgency, sizeFromTranche } from "./taxonomy";
 import { classifyCompanies } from "./classify";
+import { fillApproaches } from "./approach";
 import { companyKey, offerMatches, type Watchlist } from "./filter";
 import { ADZUNA_COUNTRIES, getSourceKeys, searchAdzuna, searchFranceTravail, throttle, type RawOffer } from "./sources";
 
@@ -205,6 +206,7 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
       contact_email: o.contactEmail,
       contact_phone: o.contactPhone,
     }));
+  const newIds: string[] = [];
   for (let i = 0; i < rows.length; i += 200) {
     const { data, error } = await db
       .from("job_offers")
@@ -212,6 +214,14 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
       .select("id");
     if (error) report.errors.push(error.message);
     report.newOffers += data?.length ?? 0;
+    newIds.push(...(data ?? []).map((r) => r.id as string));
+  }
+
+  // 6 bis. Approche commerciale suggérée pour les nouvelles offres (les plus récentes d'abord, plafonnée pour tenir le temps d'exécution)
+  try {
+    await fillApproaches(newIds.slice(0, 90));
+  } catch (e) {
+    console.error("fillApproaches", e);
   }
 
   // 7. Contact recruteur publié dans l'offre (France Travail)

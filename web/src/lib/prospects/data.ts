@@ -35,6 +35,7 @@ export interface JobOffer {
   contract: string | null;
   published_at: string | null;
   created_at: string;
+  approach?: string | null;
 }
 
 export interface ProspectContact {
@@ -118,6 +119,53 @@ export async function listProspects(
     .map((c) => ({ company: c, offers: byCompany.get(c.id) ?? [], contacts: contactCount.get(c.id) ?? 0, lastActivity: lastAct.get(c.id) ?? null }))
     .filter((r) => !needle || r.company.name.toLowerCase().includes(needle) || r.offers.some((o) => o.title.toLowerCase().includes(needle)))
     .sort((a, b) => (b.offers[0]?.published_at ?? b.offers[0]?.created_at ?? "").localeCompare(a.offers[0]?.published_at ?? a.offers[0]?.created_at ?? ""));
+}
+
+export interface OfferRow {
+  offer: JobOffer;
+  company: ProspectCompany;
+  contacts: ProspectContact[];
+}
+
+/** Liste « à appeler » : une ligne par offre, avec l'entreprise, son statut et ses contacts. */
+export async function listOfferRows(
+  wsId: string,
+  opts: { watchlistId?: string; status?: string; q?: string; order?: "asc" | "desc" } = {},
+): Promise<OfferRow[]> {
+  if (isDemo) return [];
+  const sb = await supabaseServer();
+  const asc = opts.order === "asc";
+  let query = sb
+    .from("job_offers")
+    .select("id,company_id,watchlist_ids,source,title,url,location,country,language,flugia_roles,contract,published_at,created_at,approach")
+    .eq("workspace_id", wsId)
+    .order("published_at", { ascending: asc, nullsFirst: false })
+    .order("created_at", { ascending: asc })
+    .limit(600);
+  if (opts.watchlistId) query = query.contains("watchlist_ids", [opts.watchlistId]);
+  const { data: offerData } = await query;
+  const offers = (offerData ?? []) as JobOffer[];
+  const ids = [...new Set(offers.map((o) => o.company_id))];
+  if (!ids.length) return [];
+
+  const companies = new Map<string, ProspectCompany>();
+  const contacts = new Map<string, ProspectContact[]>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const slice = ids.slice(i, i + 200);
+    const [{ data: cos }, { data: cts }] = await Promise.all([
+      sb.from("prospect_companies").select("*").in("id", slice),
+      sb.from("prospect_contacts").select("*").in("company_id", slice).order("created_at"),
+    ]);
+    for (const c of (cos ?? []) as ProspectCompany[]) companies.set(c.id, c);
+    for (const c of (cts ?? []) as ProspectContact[]) contacts.set(c.company_id, [...(contacts.get(c.company_id) ?? []), c]);
+  }
+
+  const needle = opts.q?.trim().toLowerCase();
+  return offers
+    .map((offer) => ({ offer, company: companies.get(offer.company_id)!, contacts: contacts.get(offer.company_id) ?? [] }))
+    .filter((r) => r.company)
+    .filter((r) => !opts.status || r.company.status === opts.status)
+    .filter((r) => !needle || r.company.name.toLowerCase().includes(needle) || r.offer.title.toLowerCase().includes(needle) || r.contacts.some((c) => c.full_name.toLowerCase().includes(needle)));
 }
 
 export async function getProspect(id: string) {

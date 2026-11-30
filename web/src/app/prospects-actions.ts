@@ -9,6 +9,7 @@ import { ACTIVITY_KINDS, COUNTRIES, INDUSTRIES, LANGUAGES, SIZES, STATUSES } fro
 import { findRecruiters, revealContact } from "@/lib/prospects/lusha";
 import { franceTravailToken } from "@/lib/prospects/sources";
 import { odooConnected, publishProspectToOdoo } from "@/lib/integrations/odoo";
+import { fillApproaches } from "@/lib/prospects/approach";
 
 type Result = { ok?: boolean; error?: string; message?: string } | null;
 
@@ -40,25 +41,28 @@ export async function saveWatchlist(form: FormData) {
     exclude_agencies: form.get("exclude_agencies") === "on",
     active: form.get("active") !== "off",
   };
-  if (!row.roles.length && !row.keywords.length) redirect(`/prospects/listes?${id ? `edit=${id}&` : "nouvelle=1&"}erreur=roles`);
+  if (!row.roles.length && !row.keywords.length) redirect(`/reglages/listes?${id ? `edit=${id}&` : "nouvelle=1&"}erreur=roles`);
   if (!row.countries.length) row.countries = ["be", "fr"];
   const sb = await supabaseServer();
   if (id) await sb.from("prospect_watchlists").update(row).eq("id", id);
   else await sb.from("prospect_watchlists").insert({ ...row, created_by: v.user_id });
   revalidatePath("/prospects", "layout");
-  redirect("/prospects/listes?ok=1");
+  revalidatePath("/reglages/listes");
+  redirect("/reglages/listes?ok=1");
 }
 
 export async function setWatchlistActive(id: string, active: boolean) {
   await viewer();
   await (await supabaseServer()).from("prospect_watchlists").update({ active }).eq("id", id);
   revalidatePath("/prospects", "layout");
+  revalidatePath("/reglages/listes");
 }
 
 export async function deleteWatchlist(id: string) {
   await viewer();
   await (await supabaseServer()).from("prospect_watchlists").delete().eq("id", id);
   revalidatePath("/prospects", "layout");
+  revalidatePath("/reglages/listes");
 }
 
 // ───────────── Entreprises ─────────────
@@ -80,6 +84,23 @@ export async function updateCompany(id: string, form: FormData) {
     .update({ website: website || null, domain, size: String(form.get("size") ?? "") || null, industry: String(form.get("industry") ?? "") || null })
     .eq("id", id);
   revalidatePath(`/prospects/${id}`);
+}
+
+// ───────────── Approche commerciale ─────────────
+
+export async function generateApproach(offerId: string): Promise<Result> {
+  try {
+    await viewer();
+    if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé IA non configurée (ANTHROPIC_API_KEY)." };
+    // Vérifie l'accès à l'offre (RLS) avant le calcul, qui passe par le client administrateur
+    const { data: own } = await (await supabaseServer()).from("job_offers").select("id").eq("id", offerId).maybeSingle();
+    if (!own) return { error: "Offre introuvable." };
+    const n = await fillApproaches([offerId]);
+    revalidatePath("/prospects");
+    return n ? { ok: true } : { error: "L'IA n'a pas pu rédiger l'approche, réessayez." };
+  } catch (e) {
+    return { error: msg(e) };
+  }
 }
 
 // ───────────── Contacts ─────────────
