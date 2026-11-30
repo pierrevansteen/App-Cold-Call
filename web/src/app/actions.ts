@@ -19,6 +19,7 @@ import { generateFollowUp } from "@/lib/analysis/analyze";
 import type { AiSettings } from "@/lib/types";
 import { isDemo, supabaseServer } from "@/lib/supabase/server";
 import { connectOdoo, disconnectOdoo } from "@/lib/integrations/odoo";
+import { disconnectCalendarAccount } from "@/lib/calendar";
 
 async function viewerOrThrow() {
   const v = await getViewer();
@@ -172,4 +173,10 @@ export async function removeOdoo() {
   assertAdmin(v.role);
   await disconnectOdoo(v.workspace.id);
   revalidatePath("/reglages/integrations");
+}
+
+export async function disconnectCalendar(id: string) {
+  const v = await viewerOrThrow();
+  await disconnectCalendarAccount(v.user_id, id);
+  revalidatePath("/agenda");
 }
