@@ -83,3 +83,13 @@ describe("Odoo", () => {
     expect(t).not.toContain("<");
   });
 });
+
+describe("Agenda", () => {
+  it("détecte la plateforme et le lien de réunion", async () => {
+    const { detectPlatform } = await import("../src/lib/calendar");
+    expect(detectPlatform(null, "https://meet.google.com/abc-defg-hij")).toEqual({ platform: "meet", link: "https://meet.google.com/abc-defg-hij" });
+    expect(detectPlatform("Rejoindre : https://teams.microsoft.com/l/meetup-join/19%3a123 merci").platform).toBe("teams");
+    expect(detectPlatform("https://us02web.zoom.us/j/123456789?pwd=x").platform).toBe("zoom");
+    expect(detectPlatform("Bureau, salle 2").platform).toBeNull();
+  });
+});
