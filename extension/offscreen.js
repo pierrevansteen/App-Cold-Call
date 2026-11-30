@@ -52,12 +52,18 @@ async function stopAndUpload(uploadUrl) {
   ctx?.close();
   const blob = new Blob(chunks, { type: "audio/webm" });
   if (!blob.size) throw new Error("Aucun son enregistré.");
+  let lastError = "";
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const res = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": "audio/webm" }, body: blob });
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4 * 60_000);
+      const res = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": "audio/webm", "x-upsert": "true" }, body: blob, signal: ctrl.signal }).finally(() => clearTimeout(t));
       if (res.ok) return;
-    } catch {}
+      lastError = `Erreur ${res.status} : ${(await res.text().catch(() => "")).slice(0, 120)}`;
+    } catch (e) {
+      lastError = e.name === "AbortError" ? "délai dépassé" : e.message;
+    }
     await new Promise((r) => setTimeout(r, attempt * 3000));
   }
-  throw new Error("Envoi impossible. Vérifiez votre connexion.");
+  throw new Error(`Envoi impossible (${lastError || "connexion"}). Vérifiez votre connexion.`);
 }

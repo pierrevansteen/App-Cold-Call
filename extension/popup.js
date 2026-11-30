@@ -37,7 +37,11 @@ async function render() {
   }
 
   if (rec?.status === "uploading") {
-    app.innerHTML = `<p><b>Envoi de l'enregistrement…</b></p><p class="muted">Vous pouvez fermer cette fenêtre.</p>`;
+    const since = rec.uploadStartedAt ? Date.now() - new Date(rec.uploadStartedAt).getTime() : Infinity;
+    app.innerHTML = `<p><b>Envoi de l'enregistrement…</b></p><p class="muted">Vous pouvez fermer cette fenêtre.</p>
+      ${since > 2 * 60_000 ? `<button class="btn" id="reset" style="margin-top:10px">Débloquer l'extension</button>` : ""}`;
+    const reset = document.getElementById("reset");
+    if (reset) reset.onclick = async () => { await chrome.runtime.sendMessage({ type: "reset" }); render(); };
     setTimeout(render, 1500);
     return;
   }
