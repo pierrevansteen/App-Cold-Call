@@ -49,8 +49,19 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
           ) : (
             <>
               <div className="bg-flugia mx-auto h-10 w-10 animate-spin rounded-full [mask:radial-gradient(farthest-side,transparent_60%,#000_61%)]" />
-              <h2 className="mt-4 text-lg font-bold">Analyse en cours</h2>
-              <p className="mt-2 text-sm text-muted">Transcription, résumé et coaching arrivent dans quelques minutes. Cette page se met à jour toute seule.</p>
+              {call.status === "recording" ? (
+                <>
+                  <h2 className="mt-4 text-lg font-bold">Enregistrement en cours</h2>
+                  <p className="mt-2 text-sm text-muted">
+                    L&apos;extension enregistre la réunion. L&apos;appel sera envoyé et analysé automatiquement à la fin (bouton Terminer, réunion quittée ou onglet fermé).
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2 className="mt-4 text-lg font-bold">Analyse en cours</h2>
+                  <p className="mt-2 text-sm text-muted">Transcription, résumé et coaching arrivent dans quelques minutes. Cette page se met à jour toute seule.</p>
+                </>
+              )}
               <AutoRefresh />
             </>
           )}
