@@ -29,7 +29,8 @@ async function render() {
     app.innerHTML = `
       <p><span class="dot"></span><b>Enregistrement en cours</b> · <span id="t">${fmt(Date.now() - started)}</span></p>
       <p class="muted">${rec.title ?? ""}</p>
-      <button class="btn stop" id="stop">Terminer et analyser</button>`;
+      <button class="btn stop" id="stop">Terminer et analyser</button>
+      <p class="muted" style="margin-top:10px">L'appel apparaît déjà dans FLUGIA. Il sera envoyé automatiquement si vous quittez la réunion ou fermez l'onglet.</p>`;
     const timer = setInterval(() => { const el = document.getElementById("t"); el ? (el.textContent = fmt(Date.now() - started)) : clearInterval(timer); }, 1000);
     document.getElementById("stop").onclick = async () => { await chrome.runtime.sendMessage({ type: "stop" }); render(); };
     return;
@@ -65,8 +66,11 @@ async function render() {
       if (perm?.state !== "granted") return chrome.tabs.create({ url: chrome.runtime.getURL("mic.html") });
     }
     const res = await chrome.runtime.sendMessage({ type: "start", tabId: tab.id, withMic });
-    if (!res?.ok) app.insertAdjacentHTML("afterbegin", `<div class="box" style="color:var(--bad)">${res?.error ?? "Erreur"}</div>`);
-    else render();
+    if (!res?.ok) {
+      render();
+      return;
+    }
+    render();
   };
 }
 
