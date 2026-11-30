@@ -6,6 +6,7 @@ import { saveAi, saveProfile, saveWorkspace } from "@/app/actions";
 import { InviteBox } from "./InviteBox";
 import { OdooCard } from "./OdooForm";
 import { ProspectSources } from "./ProspectSources";
+import { Watchlists } from "./Watchlists";
 import { isDemo } from "@/lib/supabase/server";
 import { SALES_CALL_TYPE } from "@/lib/types";
 
@@ -14,6 +15,7 @@ const SECTIONS = [
   { key: "espace", label: "Espace" },
   { key: "membres", label: "Membres" },
   { key: "ia", label: "IA & analyse" },
+  { key: "listes", label: "Listes de prospection" },
   { key: "integrations", label: "Intégrations" },
   { key: "facturation", label: "Facturation" },
 ];
@@ -73,6 +75,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
 
           {section === "membres" && <Members wsId={v.workspace.id} admin={admin} />}
           {section === "ia" && <Ai wsId={v.workspace.id} admin={admin} />}
+          {section === "listes" && <Watchlists wsId={v.workspace.id} sp={sp} />}
           {section === "integrations" && <Integrations wsId={v.workspace.id} admin={admin} status={sp.ok ?? sp.erreur} />}
           {section === "facturation" && <Billing wsId={v.workspace.id} plan={v.workspace.plan} limit={v.workspace.trial_calls_limit} admin={admin} ok={!!sp.ok} />}
         </div>

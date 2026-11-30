@@ -2,53 +2,36 @@ import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { getViewer } from "@/lib/data";
 import { isDemo } from "@/lib/supabase/server";
-import { listProspects, listWatchlists } from "@/lib/prospects/data";
-import { ROLE_BY_KEY } from "@/lib/prospects/roles";
-import { ACTIVITY_LABEL, COUNTRY_LABEL, INDUSTRY_LABEL, LANGUAGE_LABEL, SIZE_LABEL, STATUSES, STATUS_BY_KEY } from "@/lib/prospects/taxonomy";
+import { listOfferRows, listWatchlists, type ProspectContact } from "@/lib/prospects/data";
+import { fallbackApproach } from "@/lib/prospects/approach";
+import { STATUSES, STATUS_BY_KEY } from "@/lib/prospects/taxonomy";
 import { fmtDate, relativeDay } from "@/lib/format";
 import { RefreshButton } from "./RefreshButton";
+import { ApproachButton, StatusSelect } from "./RowActions";
 
 export const dynamic = "force-dynamic";
 
-const PERIODS = [
-  { key: "jour", label: "Aujourd'hui", days: 0 },
-  { key: "semaine", label: "7 jours", days: 7 },
-  { key: "mois", label: "30 jours", days: 30 },
-] as const;
+type Search = { liste?: string; statut?: string; ordre?: string; q?: string };
 
-function sinceFor(days: number) {
-  const d = new Date();
-  if (days === 0) {
-    // Début de journée à Bruxelles (≈ minuit local)
-    const local = new Date(d.toLocaleString("en-US", { timeZone: "Europe/Brussels" }));
-    d.setTime(d.getTime() - (local.getHours() * 3600 + local.getMinutes() * 60 + local.getSeconds()) * 1000);
-    return d;
-  }
-  d.setDate(d.getDate() - days);
-  return d;
-}
-
-export default async function Prospects({ searchParams }: { searchParams: Promise<{ liste?: string; p?: string; statut?: string; q?: string }> }) {
+export default async function Prospects({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
   const v = (await getViewer())!;
   const lists = await listWatchlists(v.workspace.id);
-  const period = PERIODS.find((p) => p.key === sp.p) ?? PERIODS[0];
+  const listName = Object.fromEntries(lists.map((l) => [l.id, l.name]));
   const list = lists.find((l) => l.id === sp.liste);
-  const rows = lists.length ? await listProspects(v.workspace.id, { since: sinceFor(period.days), watchlistId: list?.id, status: sp.statut, q: sp.q }) : [];
+  const status = STATUSES.some((s) => s.key === sp.statut) ? sp.statut : undefined;
+  const order = sp.ordre === "asc" ? "asc" : "desc";
+  const rows = lists.length ? await listOfferRows(v.workspace.id, { watchlistId: list?.id, status, q: sp.q, order }) : [];
   const lastRun = lists.map((l) => l.last_run_at).filter(Boolean).sort().at(-1) ?? null;
   const lastError = lists.find((l) => l.last_error)?.last_error;
-  const qs = (patch: Record<string, string | undefined>) => {
-    const p = new URLSearchParams(Object.entries({ liste: sp.liste, p: sp.p, statut: sp.statut, q: sp.q, ...patch }).filter(([, x]) => x) as [string, string][]);
-    return `/prospects${p.size ? `?${p}` : ""}`;
-  };
+  const filtered = !!(list || status || sp.q);
 
   return (
     <>
       <PageHeader
         title="Prospects"
-        subtitle={lastRun ? `Entreprises qui recrutent sur des postes que FLUGIA peut prendre en charge · mis à jour ${relativeDay(lastRun).toLowerCase()}` : "Entreprises qui recrutent sur des postes que FLUGIA peut prendre en charge"}
+        subtitle={`Personnes à appeler dans les entreprises qui recrutent sur des postes que FLUGIA peut prendre en charge${lastRun ? ` · mis à jour ${relativeDay(lastRun).toLowerCase()}` : ""}`}
       >
-        <Link href="/prospects/listes" className="btn btn-ghost">Listes suivies</Link>
         {lists.length > 0 && !isDemo && <RefreshButton />}
       </PageHeader>
 
@@ -61,91 +44,147 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
 
       {!lists.length ? (
         <section className="card p-8 text-center">
-          <h2 className="text-lg font-bold">Suivez les entreprises qui recrutent</h2>
+          <h2 className="text-lg font-bold">Aucune liste de prospection</h2>
           <p className="mx-auto mt-2 max-w-xl text-sm text-muted">
-            Choisissez les postes que FLUGIA peut remplacer (accueil, comptabilité, marketing…), les pays, les secteurs, la taille d&apos;entreprise et la langue.
-            Chaque matin, les nouvelles offres correspondantes apparaissent ici, avec les recruteurs à contacter.
+            Créez une liste dans les réglages : postes que FLUGIA peut remplacer, pays, secteurs, taille d&apos;entreprise et langue.
+            Chaque matin, les personnes à appeler dans les entreprises qui recrutent apparaissent ici.
           </p>
-          <Link href="/prospects/listes?nouvelle=1" className="btn btn-primary mt-5">Créer ma première liste</Link>
+          <Link href="/reglages/listes?nouvelle=1" className="btn btn-primary mt-5">Créer une liste dans Réglages</Link>
         </section>
       ) : (
         <>
-          <div className="mb-3 flex max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-white p-1 whitespace-nowrap">
-            <Link href={qs({ liste: undefined })} className={`rounded-full px-3 py-1.5 text-sm font-medium ${!list ? "bg-cta text-white" : "text-ink-2 hover:text-cta"}`}>Toutes les listes</Link>
-            {lists.map((l) => (
-              <Link key={l.id} href={qs({ liste: l.id })} className={`rounded-full px-3 py-1.5 text-sm font-medium ${list?.id === l.id ? "bg-cta text-white" : "text-ink-2 hover:text-cta"} ${l.active ? "" : "opacity-60"}`}>
-                {l.name}
-              </Link>
-            ))}
-          </div>
-
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex gap-1 rounded-full border border-line bg-white p-1">
-              {PERIODS.map((p) => (
-                <Link key={p.key} href={qs({ p: p.key === "jour" ? undefined : p.key })} className={`rounded-full px-3 py-1.5 text-sm font-medium ${p.key === period.key ? "bg-ink text-white" : "text-ink-2 hover:text-cta"}`}>
-                  {p.label}
-                </Link>
-              ))}
-            </div>
-            <form className="flex w-full flex-wrap gap-2 sm:w-auto">
-              {sp.liste && <input type="hidden" name="liste" value={sp.liste} />}
-              {sp.p && <input type="hidden" name="p" value={sp.p} />}
-              <select name="statut" defaultValue={sp.statut ?? ""} className="input w-auto">
-                <option value="">Tous les statuts actifs</option>
-                {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-              </select>
-              <input name="q" defaultValue={sp.q ?? ""} placeholder="Entreprise ou poste…" className="input w-full sm:w-56" />
-              <button className="btn btn-ghost">Filtrer</button>
-            </form>
-          </div>
+          <form className="mb-4 flex flex-wrap items-center gap-2">
+            <select name="statut" defaultValue={status ?? ""} className="input w-auto" aria-label="Statut">
+              <option value="">Tous les statuts</option>
+              {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            </select>
+            <select name="liste" defaultValue={list?.id ?? ""} className="input w-auto" aria-label="Liste">
+              <option value="">Toutes les listes</option>
+              {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.active ? "" : " (en pause)"}</option>)}
+            </select>
+            <select name="ordre" defaultValue={order} className="input w-auto" aria-label="Tri">
+              <option value="desc">Plus récentes d&apos;abord</option>
+              <option value="asc">Plus anciennes d&apos;abord</option>
+            </select>
+            <input name="q" defaultValue={sp.q ?? ""} placeholder="Entreprise, poste ou contact…" className="input w-full sm:w-56" />
+            <button className="btn btn-ghost">Filtrer</button>
+            {filtered && <Link href="/prospects" className="text-sm text-muted hover:text-cta">Réinitialiser</Link>}
+            <span className="ml-auto text-sm text-muted">{rows.length} offre{rows.length > 1 ? "s" : ""}</span>
+          </form>
 
           <div className="card overflow-hidden">
-            <div className="hidden grid-cols-[1.6fr_2fr_0.9fr_1fr] gap-4 border-b border-line bg-softer px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted md:grid">
-              <span>Entreprise</span><span>Recrute</span><span>Contacts</span><span>Suivi</span>
+            <div className="hidden grid-cols-[1.4fr_1.6fr_1.2fr_0.8fr_0.8fr_16px] gap-4 border-b border-line bg-softer px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted md:grid">
+              <span>Société qui recrute</span><span>Poste</span><span>Liste</span><span>Publiée le</span><span>Statut</span><span />
             </div>
-            {rows.length === 0 && (
-              <p className="p-8 text-center text-sm text-muted">
-                {period.key === "jour" ? "Pas encore de nouvelle offre aujourd'hui. " : "Aucune offre sur cette période. "}
-                {period.key !== "mois" && <Link className="text-cta underline" href={qs({ p: "mois" })}>Voir les 30 derniers jours</Link>}
-              </p>
-            )}
-            {rows.map(({ company: c, offers, contacts, lastActivity }) => {
-              const roles = [...new Set(offers.flatMap((o) => o.flugia_roles))];
-              const langs = [...new Set(offers.map((o) => o.language).filter(Boolean))] as string[];
+            {rows.length === 0 && <p className="p-8 text-center text-sm text-muted">Aucun prospect ne correspond à ces filtres.</p>}
+            {rows.map(({ offer: o, company: c, contacts }) => {
               const st = STATUS_BY_KEY[c.status];
+              const names = o.watchlist_ids.map((id) => listName[id]).filter(Boolean);
               return (
-                <Link key={c.id} href={`/prospects/${c.id}`} className="grid grid-cols-1 gap-2 border-b border-line px-5 py-3.5 last:border-0 hover:bg-softer md:grid-cols-[1.6fr_2fr_0.9fr_1fr] md:items-center md:gap-4">
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold">{c.name}</div>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {c.industry && <span className="chip bg-soft text-ink-2">{INDUSTRY_LABEL[c.industry]}</span>}
-                      {c.size && <span className="chip bg-soft text-ink-2">{SIZE_LABEL[c.size]}</span>}
-                      {c.country && <span className="chip bg-softer text-muted">{COUNTRY_LABEL[c.country] ?? c.country}</span>}
-                      {langs.map((l) => <span key={l} className="chip bg-softer text-muted">{LANGUAGE_LABEL[l] ?? l}</span>)}
+                <details key={o.id} className="group border-b border-line last:border-0">
+                  <summary className="grid cursor-pointer list-none grid-cols-1 gap-1.5 px-5 py-3.5 hover:bg-softer md:grid-cols-[1.4fr_1.6fr_1.2fr_0.8fr_0.8fr_16px] md:items-center md:gap-4 [&::-webkit-details-marker]:hidden">
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold">{c.name}</div>
+                      <div className="text-xs text-muted">{contacts.length ? `${contacts.length} contact${contacts.length > 1 ? "s" : ""}` : "Contact à trouver"}</div>
+                    </div>
+                    <div className="min-w-0 truncate text-sm text-ink-2">{o.title}{o.location ? <span className="text-xs text-muted"> · {o.location}</span> : null}</div>
+                    <div className="flex min-w-0 flex-wrap gap-1">
+                      {names.length ? names.map((n) => <span key={n} className="chip truncate bg-soft text-ink-2">{n}</span>) : <span className="text-xs text-muted">—</span>}
+                    </div>
+                    <div className="text-sm text-ink-2">{fmtDate(o.published_at ?? o.created_at, { day: "numeric", month: "short", year: "numeric" })}</div>
+                    <div><span className={`chip ${st?.tone ?? "bg-soft"}`}>{st?.label ?? c.status}</span></div>
+                    <span className="hidden text-muted transition group-open:rotate-90 md:block" aria-hidden>›</span>
+                  </summary>
+
+                  <div className="space-y-4 border-t border-line bg-softer px-5 py-4">
+                    <div>
+                      <div className="label mb-2">Personnes de contact à appeler</div>
+                      {contacts.length ? (
+                        <div className="overflow-x-auto rounded-xl border border-line bg-white">
+                          <table className="w-full min-w-[640px] text-sm">
+                            <thead className="text-left text-xs uppercase tracking-wide text-muted">
+                              <tr className="border-b border-line">
+                                <th className="px-3 py-2 font-semibold">Nom</th>
+                                <th className="px-3 py-2 font-semibold">Fonction</th>
+                                <th className="px-3 py-2 font-semibold">Téléphone</th>
+                                <th className="px-3 py-2 font-semibold">Email</th>
+                                <th className="px-3 py-2 font-semibold">LinkedIn</th>
+                              </tr>
+                            </thead>
+                            <tbody>{contacts.map((ct) => <ContactRow key={ct.id} c={ct} companyId={c.id} />)}</tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted">
+                          Aucun contact pour l&apos;instant. <Link href={`/prospects/${c.id}`} className="text-cta underline">Chercher les recruteurs sur la fiche</Link>
+                        </p>
+                      )}
+                    </div>
+
+                    <dl className="grid gap-3 text-sm md:grid-cols-[160px_1fr]">
+                      <dt className="text-muted">Intitulé du poste</dt>
+                      <dd className="font-medium">{o.title}{o.contract ? <span className="text-muted"> · {o.contract}</span> : null}</dd>
+                      <dt className="text-muted">Liste</dt>
+                      <dd>{names.join(", ") || "—"}</dd>
+                      <dt className="text-muted">Approche suggérée</dt>
+                      <dd>
+                        {o.approach ? (
+                          <p className="rounded-xl border border-line bg-white p-3 leading-relaxed">{o.approach}</p>
+                        ) : (
+                          <div className="space-y-2">
+                            <p className="rounded-xl border border-dashed border-line bg-white p-3 leading-relaxed text-ink-2">{fallbackApproach(o.title, o.flugia_roles)}</p>
+                            {!isDemo && <ApproachButton offerId={o.id} />}
+                          </div>
+                        )}
+                      </dd>
+                      <dt className="text-muted">Offre complète</dt>
+                      <dd>
+                        {o.url ? (
+                          <a href={o.url} target="_blank" rel="noopener noreferrer" className="text-cta underline">
+                            Voir l&apos;offre sur {o.source === "france_travail" ? "France Travail" : "Adzuna"} ↗
+                          </a>
+                        ) : (
+                          <span className="text-muted">Lien non fourni par la source</span>
+                        )}
+                      </dd>
+                    </dl>
+
+                    <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
+                      {!isDemo && <StatusSelect companyId={c.id} status={c.status} />}
+                      <Link href={`/prospects/${c.id}`} className="btn btn-ghost">Fiche entreprise et historique</Link>
                     </div>
                   </div>
-                  <div className="min-w-0 text-sm">
-                    {offers.slice(0, 2).map((o) => (
-                      <div key={o.id} className="truncate">
-                        {o.title} <span className="text-xs text-muted">· {o.location ?? ""} · {fmtDate(o.published_at ?? o.created_at, { day: "numeric", month: "short" })}</span>
-                      </div>
-                    ))}
-                    {offers.length > 2 && <div className="text-xs text-muted">+ {offers.length - 2} autre{offers.length > 3 ? "s" : ""} offre{offers.length > 3 ? "s" : ""}</div>}
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {roles.map((r) => <span key={r} className="chip bg-good-bg text-good">{ROLE_BY_KEY[r]?.manager.split(",")[0] ?? r} · {ROLE_BY_KEY[r]?.label}</span>)}
-                    </div>
-                  </div>
-                  <div className="text-sm text-ink-2">{contacts ? `${contacts} contact${contacts > 1 ? "s" : ""}` : <span className="text-muted">À trouver</span>}</div>
-                  <div className="flex flex-col items-start gap-1">
-                    <span className={`chip ${st?.tone ?? "bg-soft"}`}>{st?.label ?? c.status}</span>
-                    {lastActivity && <span className="text-xs text-muted">{ACTIVITY_LABEL[lastActivity.kind]} · {fmtDate(lastActivity.happened_at, { day: "numeric", month: "short" })}</span>}
-                  </div>
-                </Link>
+                </details>
               );
             })}
           </div>
         </>
       )}
     </>
+  );
+}
+
+function ContactRow({ c, companyId }: { c: ProspectContact; companyId: string }) {
+  const phone = c.mobile || c.phone;
+  const hidden = !c.revealed && !phone && !c.email;
+  return (
+    <tr className="border-b border-line last:border-0">
+      <td className="px-3 py-2 font-medium">{c.full_name}</td>
+      <td className="px-3 py-2 text-ink-2">{c.job_title ?? "—"}</td>
+      {hidden ? (
+        <td colSpan={2} className="px-3 py-2 text-muted">
+          <Link href={`/prospects/${companyId}`} className="text-cta underline">Révéler les coordonnées</Link>
+        </td>
+      ) : (
+        <>
+          <td className="px-3 py-2 whitespace-nowrap">
+            {phone ? <a href={`tel:${phone.replace(/\s+/g, "")}`} className="text-cta hover:underline">{phone}</a> : <span className="text-muted">—</span>}
+            {c.mobile && c.phone && c.phone !== c.mobile && <div className="text-xs text-muted">{c.phone}</div>}
+          </td>
+          <td className="px-3 py-2">{c.email ? <a href={`mailto:${c.email}`} className="break-all text-cta hover:underline">{c.email}</a> : <span className="text-muted">—</span>}</td>
+        </>
+      )}
+      <td className="px-3 py-2">{c.linkedin_url ? <a href={c.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-cta hover:underline">Profil ↗</a> : <span className="text-muted">—</span>}</td>
+    </tr>
   );
 }
