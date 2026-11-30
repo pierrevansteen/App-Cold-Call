@@ -17,6 +17,7 @@ export function LoginForm() {
   const linkError = params.get("erreur") === "lien";
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const redirectTo = () => `${window.location.origin}/auth/done?next=${encodeURIComponent(next)}`;
 
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL)
@@ -33,16 +34,38 @@ export function LoginForm() {
         </p>
       ) : (
         <form
-          action={async (f) => {
+          onSubmit={async (e) => {
+            e.preventDefault();
             setError(null);
-            const { error } = await client().auth.signInWithOtp({ email: String(f.get("email")), options: { emailRedirectTo: redirectTo() } });
-            if (error) setError(error.message.includes("security purposes") ? "Patientez une minute avant de redemander un lien." : error.message);
-            else setSent(true);
+            const f = new FormData(e.currentTarget);
+            const email = String(f.get("email") ?? "").trim();
+            const password = String(f.get("password") ?? "");
+            const mode = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value;
+            setBusy(true);
+            if (mode === "link") {
+              const { error } = await client().auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo() } });
+              setBusy(false);
+              if (error) setError(error.message.includes("security purposes") ? "Patientez une minute avant de redemander un lien." : error.message);
+              else setSent(true);
+              return;
+            }
+            if (!password) {
+              setBusy(false);
+              return setError("Saisissez votre mot de passe, ou recevez un lien de connexion par email.");
+            }
+            const { error } = await client().auth.signInWithPassword({ email, password });
+            if (error) {
+              setBusy(false);
+              return setError(error.message.includes("Invalid login") ? "Email ou mot de passe incorrect." : error.message);
+            }
+            window.location.replace(next.startsWith("/") ? next : "/");
           }}
           className="space-y-3"
         >
-          <input name="email" type="email" required placeholder="vous@entreprise.com" className="input" />
-          <button className="btn btn-primary w-full justify-center">Recevoir un lien de connexion</button>
+          <input name="email" type="email" required placeholder="vous@entreprise.com" className="input" autoComplete="email" />
+          <input name="password" type="password" placeholder="Mot de passe" className="input" autoComplete="current-password" />
+          <button value="password" disabled={busy} className="btn btn-primary w-full justify-center disabled:opacity-50">Se connecter</button>
+          <button value="link" disabled={busy} className="w-full text-center text-sm text-muted hover:text-cta">Pas de mot de passe ? Recevoir un lien de connexion par email</button>
           {error && <p className="text-sm text-bad">{error}</p>}
         </form>
       )}

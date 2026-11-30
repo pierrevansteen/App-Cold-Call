@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import {
-  createInvite,
   deleteCall,
   getAiSettings,
   getCall,
@@ -146,13 +145,6 @@ export async function saveProfile(form: FormData) {
     })
     .eq("user_id", v.user_id);
   revalidatePath("/", "layout");
-}
-
-export async function makeInvite(role: "admin" | "member") {
-  const v = await viewerOrThrow();
-  assertAdmin(v.role);
-  const token = await createInvite(v.workspace.id, role);
-  return `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/invite/${token}`;
 }
 
 export async function switchWorkspace(id: string) {

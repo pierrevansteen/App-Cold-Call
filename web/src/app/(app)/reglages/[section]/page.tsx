@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/PageHeader";
 import { getAiSettings, getIntegrations, getViewer, listMembers, usedCalls } from "@/lib/data";
 import { saveAi, saveProfile, saveWorkspace } from "@/app/actions";
-import { InviteBox } from "./InviteBox";
+import { AddUserForm, UserRowActions } from "./UserManager";
 import { OdooCard } from "./OdooForm";
 import { ProspectSources } from "./ProspectSources";
 import { Watchlists } from "./Watchlists";
@@ -73,7 +73,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
             </Card>
           )}
 
-          {section === "membres" && <Members wsId={v.workspace.id} admin={admin} />}
+          {section === "membres" && <Members wsId={v.workspace.id} owner={v.role === "owner"} me={v.user_id} />}
           {section === "ia" && <Ai wsId={v.workspace.id} admin={admin} />}
           {section === "listes" && <Watchlists wsId={v.workspace.id} sp={sp} />}
           {section === "integrations" && <Integrations wsId={v.workspace.id} admin={admin} status={sp.ok ?? sp.erreur} />}
@@ -104,20 +104,25 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 const Save = () => <button className="btn btn-primary">Enregistrer</button>;
 
-async function Members({ wsId, admin }: { wsId: string; admin: boolean }) {
+async function Members({ wsId, owner, me }: { wsId: string; owner: boolean; me: string }) {
   const members = await listMembers(wsId);
   const ROLE = { owner: "Propriétaire", admin: "Admin", member: "Membre" };
   return (
-    <Card title="Membres" desc="Qui a accès à l'espace, et avec quel rôle.">
-      {admin && <InviteBox />}
+    <Card title="Membres" desc="Qui a accès à l'espace, et avec quel rôle. Seul le propriétaire ajoute ou retire des utilisateurs et gère les mots de passe.">
+      {owner && <AddUserForm />}
       <ul className="mt-5 divide-y divide-line">
         {members.map((m) => (
-          <li key={m.user_id} className="flex items-center justify-between py-3">
+          <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div>
-              <div className="text-sm font-semibold">{m.full_name}</div>
+              <div className="text-sm font-semibold">{m.full_name || m.email}</div>
               <div className="text-xs text-muted">{m.email}</div>
             </div>
-            <span className="chip bg-soft text-ink-2">{ROLE[m.role]}</span>
+            <div className="flex items-center gap-4">
+              {owner && (m.role !== "owner" || m.user_id === me) && (
+                <UserRowActions userId={m.user_id} name={m.full_name || m.email} isOwner={m.role === "owner"} />
+              )}
+              <span className={`chip ${m.role === "owner" ? "bg-good-bg text-good" : "bg-soft text-ink-2"}`}>{ROLE[m.role]}</span>
+            </div>
           </li>
         ))}
       </ul>
