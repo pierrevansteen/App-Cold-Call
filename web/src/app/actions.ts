@@ -18,6 +18,7 @@ import {
 import { generateFollowUp } from "@/lib/analysis/analyze";
 import type { AiSettings } from "@/lib/types";
 import { isDemo, supabaseServer } from "@/lib/supabase/server";
+import { connectOdoo, disconnectOdoo } from "@/lib/integrations/odoo";
 
 async function viewerOrThrow() {
   const v = await getViewer();
@@ -149,4 +150,26 @@ export async function switchWorkspace(id: string) {
 export async function signOut() {
   if (!isDemo) await (await supabaseServer()).auth.signOut();
   redirect("/login");
+}
+
+export async function saveOdoo(_prev: { error?: string; ok?: boolean } | null, form: FormData) {
+  const v = await viewerOrThrow();
+  assertAdmin(v.role);
+  if (isDemo) return { error: "Indisponible en mode démo." };
+  const get = (k: string) => String(form.get(k) ?? "").trim();
+  if (!get("url") || !get("db") || !get("login") || !get("apiKey")) return { error: "Tous les champs sont requis." };
+  try {
+    await connectOdoo(v.workspace.id, v.user_id, { url: get("url"), db: get("db"), login: get("login"), apiKey: get("apiKey") });
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Connexion impossible" };
+  }
+  revalidatePath("/reglages/integrations");
+  return { ok: true };
+}
+
+export async function removeOdoo() {
+  const v = await viewerOrThrow();
+  assertAdmin(v.role);
+  await disconnectOdoo(v.workspace.id);
+  revalidatePath("/reglages/integrations");
 }
