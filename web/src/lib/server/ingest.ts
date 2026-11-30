@@ -46,6 +46,17 @@ export async function createUpload(opts: {
   return { id: call.id as string, uploadUrl: signed.signedUrl, path, quota };
 }
 
+/** Nouvelle URL d'envoi pour un appel existant (l'URL signée expire après 2 h). */
+export async function refreshUploadUrl(callId: string, workspaceId: string) {
+  const db = supabaseAdmin();
+  const { data: call } = await db.from("calls").select("id,workspace_id,audio_path").eq("id", callId).single();
+  if (!call || call.workspace_id !== workspaceId || !call.audio_path)
+    throw new Response(JSON.stringify({ error: "Appel introuvable" }), { status: 404 });
+  const { data: signed, error } = await db.storage.from("recordings").createSignedUploadUrl(call.audio_path, { upsert: true });
+  if (error || !signed) throw new Error(error?.message ?? "URL d'envoi indisponible");
+  return { id: callId, uploadUrl: signed.signedUrl };
+}
+
 export async function completeUpload(callId: string, workspaceId: string) {
   const db = supabaseAdmin();
   const { data: call } = await db.from("calls").select("id,workspace_id,audio_path,status").eq("id", callId).single();
