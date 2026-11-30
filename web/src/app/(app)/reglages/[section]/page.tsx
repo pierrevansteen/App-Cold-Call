@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { getAiSettings, getIntegrations, getViewer, listMembers, usedCalls } from "@/lib/data";
 import { saveAi, saveProfile, saveWorkspace } from "@/app/actions";
 import { InviteBox } from "./InviteBox";
+import { OdooCard } from "./OdooForm";
 import { isDemo } from "@/lib/supabase/server";
 
 const SECTIONS = [
@@ -152,6 +153,7 @@ async function Ai({ wsId, admin }: { wsId: string; admin: boolean }) {
 async function Integrations({ wsId, admin, status }: { wsId: string; admin: boolean; status?: string }) {
   const list = await getIntegrations(wsId);
   const hs = list.find((i) => i.provider === "hubspot");
+  const odoo = list.find((i) => i.provider === "odoo");
   return (
     <Card title="Intégrations" desc="Envoyez automatiquement le résumé de chaque appel dans votre CRM.">
       {status === "hubspot" && <p className="mb-4 rounded-xl bg-good-bg p-3 text-sm text-good">HubSpot est connecté.</p>}
@@ -163,6 +165,7 @@ async function Integrations({ wsId, admin, status }: { wsId: string; admin: bool
           </div>
           {hs ? <span className="chip bg-good-bg text-good">Connecté</span> : admin && !isDemo ? <a href="/api/integrations/hubspot/start" className="btn btn-primary">Connecter</a> : <span className="chip bg-soft text-muted">Admin requis</span>}
         </div>
+        <OdooCard connected={!!odoo} label={odoo?.account_label ?? null} admin={admin && !isDemo} />
         {["Pipedrive", "Salesforce"].map((n) => (
           <div key={n} className="flex items-center justify-between rounded-2xl border border-line p-4 opacity-70">
             <div className="font-semibold">{n}</div>
