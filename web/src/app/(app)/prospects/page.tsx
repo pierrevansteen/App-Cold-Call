@@ -29,7 +29,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader
-        title="Prospects"
+        title="Prospects - Recrutement"
         subtitle={`Personnes à appeler dans les entreprises qui recrutent sur des postes que FLUGIA peut prendre en charge${lastRun ? ` · mis à jour ${relativeDay(lastRun).toLowerCase()}` : ""}`}
       >
         {lists.length > 0 && (

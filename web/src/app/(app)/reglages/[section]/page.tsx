@@ -7,9 +7,13 @@ import { AddUserForm, UserRowActions } from "./UserManager";
 import { OdooCard } from "./OdooForm";
 import { ProspectSources } from "./ProspectSources";
 import { getJoobleStatus } from "@/lib/prospects/sources";
+import { getMapsSourceStatus } from "@/lib/prospects/maps/data";
 import { Watchlists } from "./Watchlists";
 import { isDemo } from "@/lib/supabase/server";
 import { SALES_CALL_TYPE } from "@/lib/types";
+
+// Les actions de Réglages › Listes (création d'une liste Maps) poursuivent la recherche en arrière-plan.
+export const maxDuration = 300;
 
 const SECTIONS = [
   { key: "compte", label: "Mon compte" },
@@ -170,7 +174,7 @@ async function Ai({ wsId, admin }: { wsId: string; admin: boolean }) {
 }
 
 async function Integrations({ wsId, admin, status }: { wsId: string; admin: boolean; status?: string }) {
-  const [list, jooble] = await Promise.all([getIntegrations(wsId), isDemo ? [] : getJoobleStatus(wsId)]);
+  const [list, jooble, maps] = await Promise.all([getIntegrations(wsId), isDemo ? [] : getJoobleStatus(wsId), getMapsSourceStatus(wsId)]);
   const hs = list.find((i) => i.provider === "hubspot");
   const odoo = list.find((i) => i.provider === "odoo");
   return (
@@ -195,7 +199,7 @@ async function Integrations({ wsId, admin, status }: { wsId: string; admin: bool
       </div>
     </Card>
     <Card title="Prospection" desc="Sources des offres d'emploi et des coordonnées des recruteurs pour la page Prospects.">
-      <ProspectSources connected={list.map((i) => i.provider)} admin={admin && !isDemo} jooble={jooble} />
+      <ProspectSources connected={list.map((i) => i.provider)} admin={admin && !isDemo} jooble={jooble} osm={maps.osm} />
     </Card>
     </>
   );

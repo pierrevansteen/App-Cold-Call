@@ -6,13 +6,17 @@ import { saveWatchlist } from "@/app/prospects-actions";
 import { relativeDay } from "@/lib/format";
 import type { Watchlist } from "@/lib/prospects/filter";
 import { WatchlistActions } from "./WatchlistActions";
+import { MapsLists } from "./MapsLists";
+import { listMapsLists } from "@/lib/prospects/maps/data";
 
 const summary = (items: string[], labels: Record<string, string>, all: string) => (items.length ? items.map((x) => labels[x] ?? x).join(", ") : all);
 
-export async function Watchlists({ wsId, sp }: { wsId: string; sp: { edit?: string; nouvelle?: string; ok?: string; erreur?: string } }) {
-  const lists = await listWatchlists(wsId);
+export async function Watchlists({ wsId, sp }: { wsId: string; sp: { edit?: string; nouvelle?: string; ok?: string; erreur?: string; edit_maps?: string; maps?: string } }) {
+  const [lists, mapsLists] = await Promise.all([listWatchlists(wsId), listMapsLists(wsId)]);
   const editing = sp.edit ? lists.find((l) => l.id === sp.edit) : undefined;
-  const showForm = !!editing || !!sp.nouvelle || !lists.length;
+  const mapsMode = sp.nouvelle === "maps" || !!sp.edit_maps;
+  // Formulaire Recrutement : demandé, en modification, ou rien n'existe encore (et pas de liste Maps en cours de création)
+  const showForm = !!editing || (!!sp.nouvelle && !mapsMode) || (!lists.length && !mapsLists.length && !mapsMode);
 
   return (
     <>
@@ -20,15 +24,19 @@ export async function Watchlists({ wsId, sp }: { wsId: string; sp: { edit?: stri
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold">Listes de prospection</h2>
-            <p className="mt-1 text-sm text-muted">Chaque liste définit les offres d&apos;emploi à suivre (postes, pays, secteurs, taille, langue). Les nouvelles offres arrivent chaque matin dans l&apos;onglet Prospects.</p>
+            <p className="mt-1 text-sm text-muted">
+              <b className="font-semibold text-ink-2">Recrutement</b> : offres d&apos;emploi à suivre (postes, pays, secteurs, taille, langue), nouvelles offres chaque matin dans Prospects - Recrutement.{" "}
+              <b className="font-semibold text-ink-2">Maps</b> : établissements par catégorie et par région, dans Prospects - Maps.
+            </p>
           </div>
-          {!showForm && <Link href="/reglages/listes?nouvelle=1" className="btn btn-primary">Nouvelle liste</Link>}
+          {!sp.nouvelle && !editing && !mapsMode && <NewListChooser />}
         </div>
       </section>
       {sp.ok && <p className="rounded-xl bg-good-bg p-3 text-sm text-good">Liste enregistrée. Les offres arrivent à la prochaine mise à jour (chaque matin, ou via « Mettre à jour maintenant » dans Prospects).</p>}
 
       {showForm && <WatchlistForm w={editing} error={sp.erreur} />}
 
+      {lists.length > 0 && mapsLists.length > 0 && <h2 className="px-1 pt-2 text-sm font-semibold uppercase tracking-wide text-muted">Listes Recrutement</h2>}
       {lists.map((l) => (
         <section key={l.id} className={`card p-5 ${l.active ? "" : "opacity-70"}`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -58,7 +66,27 @@ export async function Watchlists({ wsId, sp }: { wsId: string; sp: { edit?: stri
           <div className="mt-3 border-t border-line pt-3"><WatchlistActions id={l.id} active={l.active} /></div>
         </section>
       ))}
+      <MapsLists wsId={wsId} lists={mapsLists} sp={sp} />
     </>
+  );
+}
+
+/** « Nouvelle liste » : choix entre une liste Recrutement (offres d'emploi) et une liste Maps (établissements). */
+function NewListChooser() {
+  return (
+    <details className="relative">
+      <summary className="btn btn-primary cursor-pointer list-none [&::-webkit-details-marker]:hidden">Nouvelle liste ▾</summary>
+      <div className="card absolute left-0 z-20 mt-2 w-80 max-w-[80vw] p-1.5 shadow-lg">
+        <Link href="/reglages/listes?nouvelle=1" className="block rounded-xl px-3 py-2 hover:bg-softer">
+          <div className="text-sm font-semibold">Recrutement</div>
+          <div className="text-xs text-muted">Entreprises qui recrutent sur des postes que FLUGIA prend en charge</div>
+        </Link>
+        <Link href="/reglages/listes?nouvelle=maps" className="block rounded-xl px-3 py-2 hover:bg-softer">
+          <div className="text-sm font-semibold">Maps</div>
+          <div className="text-xs text-muted">Établissements par catégorie et par province ou région</div>
+        </Link>
+      </div>
+    </details>
   );
 }
 
