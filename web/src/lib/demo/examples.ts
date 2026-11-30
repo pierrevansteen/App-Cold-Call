@@ -255,6 +255,7 @@ function mk(id: string, a: AnalysisResult, t: Segment[], started: string): Call 
     duration_sec: Math.round(Math.max(...t.map((s) => s.end))),
     status: "ready",
     is_example: true,
+    call_type: "Vente",
     outcome: a.outcome,
     verdict: a.verdict,
     verdict_reason: a.verdict_reason,

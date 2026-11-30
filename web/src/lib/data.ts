@@ -1,7 +1,7 @@
 import "server-only";
 import { isDemo, supabaseAdmin, supabaseServer } from "./supabase/server";
 import { EXAMPLE_CALLS } from "./demo/examples";
-import { DEFAULT_AI_SETTINGS, type AiSettings, type Call, type Member, type NextStep, type Viewer } from "./types";
+import { DEFAULT_AI_SETTINGS, normalizeCallTypes, type AiSettings, type Call, type Member, type NextStep, type Viewer } from "./types";
 import type { FollowUpKit } from "./analysis/schema";
 
 /**
@@ -59,7 +59,7 @@ export async function getViewer(): Promise<Viewer | null> {
 }
 
 const CALL_COLS =
-  "id,workspace_id,title,prospect_name,prospect_company,platform,started_at,duration_sec,status,is_example,outcome,verdict,verdict_reason,talk_ratio_rep";
+  "id,workspace_id,title,prospect_name,prospect_company,platform,started_at,duration_sec,status,is_example,call_type,outcome,verdict,verdict_reason,talk_ratio_rep";
 
 export async function listCalls(wsId: string): Promise<Call[]> {
   if (isDemo) return [...demo().calls].sort((a, b) => b.started_at.localeCompare(a.started_at));
@@ -110,7 +110,7 @@ export async function deleteCall(id: string) {
   await sb.from("calls").delete().eq("id", id);
 }
 
-export async function updateCallFields(id: string, fields: Partial<Pick<Call, "analysis" | "follow_up" | "verdict_reason" | "outcome">>) {
+export async function updateCallFields(id: string, fields: Partial<Pick<Call, "analysis" | "follow_up" | "verdict_reason" | "outcome" | "call_type">>) {
   if (isDemo) {
     const c = demo().calls.find((x) => x.id === id);
     if (c) Object.assign(c, fields);
@@ -128,7 +128,8 @@ export async function getAiSettings(wsId: string): Promise<AiSettings> {
   if (isDemo) return demo().ai;
   const sb = await supabaseServer();
   const { data } = await sb.from("ai_settings").select("*").eq("workspace_id", wsId).single();
-  return { ...DEFAULT_AI_SETTINGS, ...(data ?? {}) };
+  const s = { ...DEFAULT_AI_SETTINGS, ...(data ?? {}) };
+  return { ...s, call_types: normalizeCallTypes(s.call_types) };
 }
 
 export async function saveAiSettings(wsId: string, s: AiSettings) {

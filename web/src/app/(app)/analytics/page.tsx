@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
-import { getViewer, listAnalyzedCalls } from "@/lib/data";
-import { computeAnalytics, MIN_EACH_FOR_COMPARE, MIN_FOR_TRENDS, MIN_FOR_WINRATE, type Analytics } from "@/lib/analytics";
+import { getAiSettings, getViewer, listAnalyzedCalls } from "@/lib/data";
+import { computeAnalytics, computeGeneral, MIN_EACH_FOR_COMPARE, MIN_FOR_TRENDS, MIN_FOR_WINRATE, type Analytics, type General } from "@/lib/analytics";
 import { fmtTime } from "@/lib/analysis/derive";
-import { VERDICT_LABEL, fmtDate, pct } from "@/lib/format";
+import { VERDICT_LABEL, fmtDate, fmtDuration, pct } from "@/lib/format";
+import { SALES_CALL_TYPE, isSalesCall } from "@/lib/types";
 
 const VIEWS = [
   { key: "ensemble", label: "Vue d'ensemble" },
@@ -11,36 +12,74 @@ const VIEWS = [
   { key: "objections", label: "Objections" },
   { key: "signaux", label: "Signaux d'achat" },
 ] as const;
+const ALL_TYPES = "tous";
 
-export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ vue?: string; exemples?: string }> }) {
-  const { vue = "ensemble", exemples = "1" } = await searchParams;
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ vue?: string; exemples?: string; type?: string }> }) {
+  const { vue = "ensemble", exemples = "1", type = SALES_CALL_TYPE } = await searchParams;
   const v = (await getViewer())!;
-  const calls = await listAnalyzedCalls(v.workspace.id);
+  const [calls, ai] = await Promise.all([listAnalyzedCalls(v.workspace.id), getAiSettings(v.workspace.id)]);
   const withEx = exemples !== "0";
-  const a = computeAnalytics(calls, withEx);
-  const since = calls.length ? fmtDate(calls.map((c) => c.started_at).sort()[0], { day: "numeric", month: "long" }) : null;
-  const hasExamples = calls.some((c) => c.is_example);
+  const sales = type === SALES_CALL_TYPE;
+  const inType = calls.filter((c) => (type === ALL_TYPES ? true : sales ? isSalesCall(c) : c.call_type === type));
+  const since = inType.length ? fmtDate(inType.map((c) => c.started_at).sort()[0], { day: "numeric", month: "long" }) : null;
+  const hasExamples = inType.some((c) => c.is_example);
+  const href = (p: { vue?: string; type?: string; exemples?: string }) => {
+    const q = new URLSearchParams({ type: p.type ?? type, vue: p.vue ?? vue, exemples: p.exemples ?? exemples });
+    return `/analytics?${q}`;
+  };
+
+  // Types proposés : ceux de l'espace + ceux encore portés par d'anciens appels.
+  const types = [...ai.call_types];
+  for (const c of calls) if (c.call_type && !types.includes(c.call_type)) types.push(c.call_type);
+  const count = (t: string) => calls.filter((c) => (includeEx(c, withEx)) && (t === ALL_TYPES ? true : t === SALES_CALL_TYPE ? isSalesCall(c) : c.call_type === t)).length;
+
+  const a = sales ? computeAnalytics(inType, withEx) : null;
+  const g = sales ? null : computeGeneral(inType, withEx);
+  const total = a?.total ?? g!.total;
 
   return (
     <>
-      <PageHeader title="Analytics" subtitle={since ? `${a.total} appels analysés · depuis le ${since}` : "Aucun appel analysé"} />
+      <PageHeader title="Analytics" subtitle={since && total ? `${total} appel${total > 1 ? "s" : ""} ${type === ALL_TYPES ? "" : `« ${type} » `}analysé${total > 1 ? "s" : ""} · depuis le ${since}` : "Aucun appel analysé"} />
+
+      <div className="mb-3 flex max-w-full flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-muted">Type d&apos;appel</span>
+        {[...types, ALL_TYPES].map((t) => (
+          <Link
+            key={t}
+            href={href({ type: t, vue: t === SALES_CALL_TYPE ? vue : "ensemble" })}
+            className={`rounded-full border px-3 py-1 text-sm font-medium ${type === t ? "border-cta bg-cta text-white" : "border-line bg-white text-ink-2 hover:text-cta"}`}
+          >
+            {t === ALL_TYPES ? "Tous" : t} <span className="opacity-70">{count(t)}</span>
+          </Link>
+        ))}
+      </div>
+
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-white p-1 whitespace-nowrap">
-          {VIEWS.map((x) => (
-            <Link key={x.key} href={`/analytics?vue=${x.key}&exemples=${exemples}`} className={`rounded-full px-3 py-1.5 text-sm font-medium ${vue === x.key ? "bg-cta text-white" : "text-ink-2 hover:text-cta"}`}>
-              {x.label}
-            </Link>
-          ))}
-        </div>
+        {sales ? (
+          <div className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-white p-1 whitespace-nowrap">
+            {VIEWS.map((x) => (
+              <Link key={x.key} href={href({ vue: x.key })} className={`rounded-full px-3 py-1.5 text-sm font-medium ${vue === x.key ? "bg-cta text-white" : "text-ink-2 hover:text-cta"}`}>
+                {x.label}
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted">
+            « Ce qui fait signer », « Objections » et « Signaux d&apos;achat » sont réservés aux{" "}
+            <Link href={href({ type: SALES_CALL_TYPE })} className="font-medium text-cta hover:underline">appels de vente</Link>.
+          </p>
+        )}
         {hasExamples && (
-          <Link href={`/analytics?vue=${vue}&exemples=${withEx ? 0 : 1}`} className="text-sm text-muted hover:text-cta">
+          <Link href={href({ exemples: withEx ? "0" : "1" })} className="text-sm text-muted hover:text-cta">
             {withEx ? "☑" : "☐"} Inclure les appels d&apos;exemple
           </Link>
         )}
       </div>
 
-      {a.total === 0 ? (
-        <Empty text="Vos analytics apparaîtront dès votre premier appel analysé." />
+      {total === 0 ? (
+        <Empty text={sales ? "Vos analytics apparaîtront dès votre premier appel de vente analysé." : "Aucun appel analysé pour ce type."} />
+      ) : !a ? (
+        <General g={g!} showTypes={type === ALL_TYPES} />
       ) : vue === "signatures" ? (
         <Signatures a={a} />
       ) : vue === "objections" ? (
@@ -51,6 +90,74 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <Overview a={a} />
       )}
     </>
+  );
+}
+
+const includeEx = (c: { is_example: boolean }, withEx: boolean) => withEx || !c.is_example;
+
+/** Vue des appels hors vente : volume, durée, temps de parole, derniers appels. */
+function General({ g, showTypes }: { g: General; showTypes: boolean }) {
+  const maxWeek = Math.max(1, ...g.weekly.map((w) => w.count));
+  const maxType = Math.max(1, ...g.byType.map((t) => t.count));
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <section className="card p-6">
+        <div className="text-xs font-semibold uppercase tracking-wide text-muted">Activité</div>
+        <div className="mt-3 grid grid-cols-3 gap-4">
+          <Stat label="Appels" value={String(g.total)} />
+          <Stat label="Durée moyenne" value={`${Math.round(g.avgDurationMin)} min`} />
+          <Stat label="Votre temps de parole" value={pct(g.avgTalkRatio)} />
+        </div>
+        <div className="mt-6">
+          <div className="text-sm font-semibold">Volume hebdomadaire</div>
+          {g.weekly.length < 2 ? (
+            <p className="mt-1 text-xs text-muted">La tendance apparaîtra sur plusieurs semaines.</p>
+          ) : (
+            <div className="mt-3 flex h-28 items-end gap-2">
+              {g.weekly.map((w) => (
+                <div key={w.week} className="bg-flugia flex-1 rounded-t" title={`Semaine du ${w.week} · ${w.count}`} style={{ height: `${(w.count / maxWeek) * 100}%` }} />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+      <section className="card p-6">
+        {showTypes && (
+          <>
+            <div className="text-xs font-semibold uppercase tracking-wide text-muted">Répartition par type</div>
+            <div className="mt-4 mb-6 space-y-2">
+              {g.byType.map((t) => (
+                <div key={t.type} className="flex items-center gap-3 text-sm">
+                  <span className="w-36 truncate">{t.type}</span>
+                  <Bar value={t.count} max={maxType} cls={t.type === SALES_CALL_TYPE ? "bg-good" : "bg-flugia"} />
+                  <span className="w-6 text-right text-muted">{t.count}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        <div className="text-xs font-semibold uppercase tracking-wide text-muted">Derniers appels</div>
+        <ul className="mt-2 divide-y divide-line text-sm">
+          {g.recent.map((c) => (
+            <li key={c.id}>
+              <Link href={`/appels/${c.id}`} className="flex justify-between gap-3 py-2 hover:text-cta">
+                <span className="truncate">{c.name}</span>
+                <span className="shrink-0 text-muted">{showTypes && c.type ? `${c.type} · ` : ""}{fmtDuration(c.duration)} · {fmtDate(c.date, { day: "numeric", month: "short" })}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-2xl font-bold">{value}</div>
+      <div className="text-xs text-muted">{label}</div>
+    </div>
   );
 }
 

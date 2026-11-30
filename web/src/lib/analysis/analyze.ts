@@ -3,7 +3,7 @@ import { zodToJsonSchema } from "zod-to-json-schema";
 import type { ZodTypeAny, z } from "zod";
 import { AnalysisResult, FollowUpKit, type Segment } from "./schema";
 import { clampAnalysis, duration, formatTranscript } from "./derive";
-import type { AiSettings } from "../types";
+import { SALES_CALL_TYPE, type AiSettings } from "../types";
 
 const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-5";
 const LANG: Record<string, string> = { fr: "français", en: "anglais", es: "espagnol", nl: "néerlandais" };
@@ -61,11 +61,16 @@ async function callTool<T extends ZodTypeAny>(
   return schema.parse(block.input);
 }
 
-export async function analyzeCall(segments: Segment[], settings: AiSettings): Promise<AnalysisResult> {
+export async function analyzeCall(segments: Segment[], settings: AiSettings, callType?: string | null): Promise<AnalysisResult> {
+  const typeRule = callType
+    ? `\n\nType d'appel indiqué par l'utilisateur : « ${callType} ». Renvoie call_type = « ${callType} ».${
+        callType === SALES_CALL_TYPE ? "" : " Ce n'est pas un appel de vente : ne force pas d'objections ni de signaux d'achat, n'en relève que s'il y en a vraiment, et oriente le coaching sur la qualité de l'échange."
+      }`
+    : `\n\nDétermine call_type parmi exactement : ${settings.call_types.join(", ")}. « ${SALES_CALL_TYPE} » uniquement s'il s'agit d'un appel commercial (prospection, découverte, démo, négociation, closing). Si ce n'est pas une vente, ne force pas d'objections ni de signaux d'achat.`;
   const result = await callTool(
     "call_analysis",
     AnalysisResult,
-    SYSTEM(settings),
+    SYSTEM(settings) + typeRule,
     `Transcription horodatée :\n\n${formatTranscript(segments)}`,
     12000,
   );

@@ -138,3 +138,29 @@ export function computeAnalytics(calls: Call[], includeExamples = true): Analyti
     weekly,
   };
 }
+
+export interface General {
+  total: number;
+  avgDurationMin: number;
+  avgTalkRatio: number;
+  weekly: { week: string; count: number }[];
+  byType: { type: string; count: number }[];
+  recent: { id: string; name: string; type: string | null; duration: number | null; date: string }[];
+}
+
+/** Indicateurs génériques, valables pour tous les types d'appel (support, interne…). */
+export function computeGeneral(calls: Call[], includeExamples = true): General {
+  const cs = calls.filter((c) => includeExamples || !c.is_example);
+  const avg = (f: (c: Call) => number) => (cs.length ? cs.reduce((s, c) => s + f(c), 0) / cs.length : 0);
+  return {
+    total: cs.length,
+    avgDurationMin: avg((c) => (c.duration_sec ?? 0) / 60),
+    avgTalkRatio: avg((c) => c.talk_ratio_rep ?? 0),
+    weekly: [...group(cs, (c) => weekKey(c.started_at))].map(([week, xs]) => ({ week, count: xs.length })).sort((a, b) => a.week.localeCompare(b.week)),
+    byType: [...group(cs, (c) => c.call_type ?? "Vente")].map(([type, xs]) => ({ type, count: xs.length })).sort((a, b) => b.count - a.count),
+    recent: [...cs]
+      .sort((a, b) => b.started_at.localeCompare(a.started_at))
+      .slice(0, 8)
+      .map((c) => ({ id: c.id, name: name(c), type: c.call_type, duration: c.duration_sec, date: c.started_at })),
+  };
+}
