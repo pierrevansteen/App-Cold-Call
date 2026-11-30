@@ -1,6 +1,7 @@
 "use client";
 import { useActionState, useState, useTransition } from "react";
 import { removeProspectSource, saveProspectSource } from "@/app/prospects-actions";
+import { JoobleCard } from "./JoobleCard";
 
 type Provider = "france_travail" | "adzuna" | "lusha";
 
@@ -82,11 +83,14 @@ function SourceCard({ provider, connected, admin }: { provider: Provider; connec
   );
 }
 
-export function ProspectSources({ connected, admin }: { connected: string[]; admin: boolean }) {
+export function ProspectSources({ connected, admin, jooble }: { connected: string[]; admin: boolean; jooble: { country: string; used: number }[] }) {
   return (
     <div className="space-y-3">
       {(Object.keys(META) as Provider[]).map((p) => (
-        <SourceCard key={p} provider={p} connected={connected.includes(p)} admin={admin} />
+        <div key={p} className="space-y-3">
+          <SourceCard provider={p} connected={connected.includes(p)} admin={admin} />
+          {p === "adzuna" && <JoobleCard status={jooble} admin={admin} />}
+        </div>
       ))}
     </div>
   );

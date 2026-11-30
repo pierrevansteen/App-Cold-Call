@@ -4,7 +4,7 @@ import { getViewer } from "@/lib/data";
 import { isDemo } from "@/lib/supabase/server";
 import { listOfferRows, listWatchlists, type ProspectContact } from "@/lib/prospects/data";
 import { fallbackApproach } from "@/lib/prospects/approach";
-import { STATUSES, STATUS_BY_KEY } from "@/lib/prospects/taxonomy";
+import { STATUSES, STATUS_BY_KEY, SOURCE_LABEL } from "@/lib/prospects/taxonomy";
 import { fmtDate, relativeDay } from "@/lib/format";
 import { RefreshButton } from "./RefreshButton";
 import { ApproachButton, StatusSelect } from "./RowActions";
@@ -149,7 +149,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
                       <dd>
                         {o.url ? (
                           <a href={o.url} target="_blank" rel="noopener noreferrer" className="text-cta underline">
-                            Voir l&apos;offre sur {o.source === "france_travail" ? "France Travail" : "Adzuna"} ↗
+                            Voir l&apos;offre sur {SOURCE_LABEL[o.source]} ↗
                           </a>
                         ) : (
                           <span className="text-muted">Lien non fourni par la source</span>
