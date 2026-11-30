@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTransition } from "react";
-import { IconChart, IconHome, IconPhone, IconSettings } from "./icons";
+import { IconCalendar, IconChart, IconHome, IconPhone, IconSettings } from "./icons";
 import { signOut, switchWorkspace } from "@/app/actions";
 import type { Viewer } from "@/lib/types";
 
 const NAV = [
   { href: "/", label: "Accueil", icon: IconHome },
+  { href: "/agenda", label: "Agenda", icon: IconCalendar },
   { href: "/appels", label: "Appels", icon: IconPhone },
   { href: "/analytics", label: "Analytics", icon: IconChart },
 ];
