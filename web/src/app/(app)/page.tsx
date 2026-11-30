@@ -33,14 +33,30 @@ export default async function Home() {
             <>
               <span className="chip bg-soft text-cta"><IconSpark className="h-3.5 w-3.5" /> Prochaine étape</span>
               <h2 className="mt-3 text-xl font-bold">Enregistrez votre premier appel</h2>
-              <p className="mt-2 max-w-xl text-sm text-ink-2">
-                Installez l&apos;extension FLUGIA, ouvrez votre Google Meet, Teams ou Zoom dans Chrome et cliquez sur l&apos;icône FLUGIA.
-                Résumé, coaching et email de suivi arrivent quelques minutes après la fin de l&apos;appel.
-              </p>
-              <div className="mt-5 flex flex-wrap gap-2">
-                <Link href="/appels/nouveau" className="btn btn-primary">Installer l&apos;extension</Link>
-                <Link href="/appels/nouveau#import" className="btn btn-ghost">Importer un enregistrement</Link>
-              </div>
+              {ob.extension ? (
+                <>
+                  <p className="mt-2 max-w-xl text-sm text-ink-2">
+                    <span className="chip mr-1 bg-good-bg text-good"><IconCheck className="h-3 w-3" /> Extension connectée</span>
+                    Ouvrez votre Google Meet, Teams ou Zoom dans Chrome, cliquez sur l&apos;icône FLUGIA puis sur
+                    « Démarrer l&apos;enregistrement ». Résumé, coaching et email de suivi arrivent quelques minutes après la fin de l&apos;appel.
+                  </p>
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    <a href="https://meet.google.com/new" target="_blank" rel="noreferrer" className="btn btn-primary">Ouvrir un Google Meet de test</a>
+                    <Link href="/appels/nouveau#import" className="btn btn-ghost">Importer un enregistrement</Link>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="mt-2 max-w-xl text-sm text-ink-2">
+                    Installez l&apos;extension FLUGIA, ouvrez votre Google Meet, Teams ou Zoom dans Chrome et cliquez sur l&apos;icône FLUGIA.
+                    Résumé, coaching et email de suivi arrivent quelques minutes après la fin de l&apos;appel.
+                  </p>
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    <Link href="/appels/nouveau" className="btn btn-primary">Installer l&apos;extension</Link>
+                    <Link href="/appels/nouveau#import" className="btn btn-ghost">Importer un enregistrement</Link>
+                  </div>
+                </>
+              )}
             </>
           ) : (
             <>
