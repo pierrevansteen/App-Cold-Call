@@ -98,7 +98,8 @@ create table public.prospect_contacts (
   created_at timestamptz not null default now()
 );
 create index prospect_contacts_company on public.prospect_contacts(company_id);
-create unique index prospect_contacts_ext on public.prospect_contacts(company_id, source, external_id) where external_id is not null;
+-- Contrainte simple (pas d'index partiel) : nécessaire pour les upserts « on conflict ». Les NULL restent distincts.
+alter table public.prospect_contacts add constraint prospect_contacts_ext unique (company_id, source, external_id);
 
 -- ───────────── Historique des actions ─────────────
 create table public.prospect_activities (
