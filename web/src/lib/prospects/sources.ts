@@ -1,0 +1,210 @@
+import "server-only";
+import { supabaseAdmin } from "../supabase/server";
+import { significantWords } from "./roles";
+
+/** Offre normalisée, quelle que soit la source. */
+export interface RawOffer {
+  source: "france_travail" | "adzuna";
+  externalId: string;
+  title: string;
+  description: string;
+  url: string | null;
+  location: string | null;
+  country: string;
+  companyName: string;
+  companyWebsite: string | null;
+  naf: string | null;
+  industryLabel: string | null;
+  sizeLabel: string | null;
+  contract: string | null;
+  publishedAt: string | null;
+  contactName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+}
+
+export interface SourceKeys {
+  franceTravail: { clientId: string; clientSecret: string } | null;
+  adzuna: { appId: string; appKey: string } | null;
+  lusha: { apiKey: string } | null;
+}
+
+/** Clés de l'espace (Réglages › Intégrations), sinon clés globales de l'application (variables d'environnement). */
+export async function getSourceKeys(workspaceId: string): Promise<SourceKeys> {
+  const { data } = await supabaseAdmin()
+    .from("integrations")
+    .select("provider,access_token,config")
+    .eq("workspace_id", workspaceId)
+    .in("provider", ["france_travail", "adzuna", "lusha"]);
+  const by = Object.fromEntries((data ?? []).map((r) => [r.provider, r as { access_token: string | null; config: Record<string, string> }]));
+  const ftId = by.france_travail?.config?.client_id ?? process.env.FRANCE_TRAVAIL_CLIENT_ID;
+  const ftSecret = by.france_travail?.access_token ?? process.env.FRANCE_TRAVAIL_CLIENT_SECRET;
+  const azId = by.adzuna?.config?.app_id ?? process.env.ADZUNA_APP_ID;
+  const azKey = by.adzuna?.access_token ?? process.env.ADZUNA_APP_KEY;
+  const lusha = by.lusha?.access_token ?? process.env.LUSHA_API_KEY;
+  return {
+    franceTravail: ftId && ftSecret ? { clientId: ftId, clientSecret: ftSecret } : null,
+    adzuna: azId && azKey ? { appId: azId, appKey: azKey } : null,
+    lusha: lusha ? { apiKey: lusha } : null,
+  };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ───────────── France Travail (France) ─────────────
+// https://francetravail.io › API Offres d'emploi v2 (gratuite, clé « client credentials »)
+
+let ftToken: { value: string; exp: number; id: string } | null = null;
+
+export async function franceTravailToken(k: NonNullable<SourceKeys["franceTravail"]>) {
+  if (ftToken && ftToken.id === k.clientId && ftToken.exp > Date.now() + 30_000) return ftToken.value;
+  const res = await fetch("https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=%2Fpartenaire", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "client_credentials",
+      client_id: k.clientId,
+      client_secret: k.clientSecret,
+      scope: "api_offresdemploiv2 o2dsoffre",
+    }),
+  });
+  if (!res.ok) throw new Error(`France Travail : identifiants refusés (${res.status})`);
+  const json = (await res.json()) as { access_token: string; expires_in: number };
+  ftToken = { value: json.access_token, exp: Date.now() + json.expires_in * 1000, id: k.clientId };
+  return json.access_token;
+}
+
+interface FtOffer {
+  id: string;
+  intitule: string;
+  description?: string;
+  dateCreation?: string;
+  lieuTravail?: { libelle?: string };
+  entreprise?: { nom?: string; url?: string };
+  secteurActivite?: string;
+  secteurActiviteLibelle?: string;
+  trancheEffectifEtab?: string;
+  typeContratLibelle?: string;
+  origineOffre?: { urlOrigine?: string };
+  contact?: { nom?: string; courriel?: string; telephone?: string };
+}
+
+/** Offres publiées depuis `days` jours (1, 3, 7, 14 ou 31) contenant les mots du mot-clé. */
+export async function searchFranceTravail(k: NonNullable<SourceKeys["franceTravail"]>, keyword: string, days: number): Promise<RawOffer[]> {
+  const token = await franceTravailToken(k);
+  const publieeDepuis = [1, 3, 7, 14, 31].find((d) => d >= days) ?? 31;
+  const motsCles = significantWords(keyword).join(",");
+  if (!motsCles) return [];
+  const out: RawOffer[] = [];
+  let retries = 0;
+  for (let start = 0; start < 450; start += 150) {
+    const url = `https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search?${new URLSearchParams({
+      motsCles,
+      publieeDepuis: String(publieeDepuis),
+      range: `${start}-${start + 149}`,
+      sort: "1",
+    })}`;
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } });
+    if (res.status === 204) break;
+    if (res.status === 429 && retries++ < 3) {
+      await sleep(1500);
+      start -= 150;
+      continue;
+    }
+    if (!res.ok && res.status !== 206) throw new Error(`France Travail ${res.status}`);
+    const json = (await res.json()) as { resultats?: FtOffer[] };
+    for (const o of json.resultats ?? []) {
+      if (!o.entreprise?.nom) continue; // offre anonyme : pas exploitable en prospection
+      out.push({
+        source: "france_travail",
+        externalId: o.id,
+        title: o.intitule,
+        description: o.description ?? "",
+        url: o.origineOffre?.urlOrigine ?? `https://candidat.francetravail.fr/offres/recherche/detail/${o.id}`,
+        location: o.lieuTravail?.libelle ?? null,
+        country: "fr",
+        companyName: o.entreprise.nom,
+        companyWebsite: o.entreprise.url ?? null,
+        naf: o.secteurActivite ?? null,
+        industryLabel: o.secteurActiviteLibelle ?? null,
+        sizeLabel: o.trancheEffectifEtab ?? null,
+        contract: o.typeContratLibelle ?? null,
+        publishedAt: o.dateCreation ?? null,
+        contactName: o.contact?.nom ?? null,
+        contactEmail: o.contact?.courriel ?? null,
+        contactPhone: o.contact?.telephone ?? null,
+      });
+    }
+    if (res.status !== 206) break; // 206 = d'autres pages existent
+    await sleep(120); // 10 appels / seconde maximum
+  }
+  return out;
+}
+
+// ───────────── Adzuna (Belgique, France, Suisse) ─────────────
+// https://developer.adzuna.com (gratuit : 25 appels / minute, 250 / jour)
+
+interface AzOffer {
+  id: string | number;
+  title: string;
+  description?: string;
+  created?: string;
+  redirect_url?: string;
+  company?: { display_name?: string };
+  location?: { display_name?: string };
+  contract_type?: string;
+  category?: { label?: string };
+}
+
+export const ADZUNA_COUNTRIES = new Set(["fr", "be", "ch"]);
+
+const strip = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+export async function searchAdzuna(k: NonNullable<SourceKeys["adzuna"]>, country: string, keyword: string, days: number): Promise<RawOffer[]> {
+  if (!ADZUNA_COUNTRIES.has(country)) return [];
+  const out: RawOffer[] = [];
+  for (let page = 1; page <= 2; page++) {
+    const url = `https://api.adzuna.com/v1/api/jobs/${country}/search/${page}?${new URLSearchParams({
+      app_id: k.appId,
+      app_key: k.appKey,
+      results_per_page: "50",
+      what_phrase: keyword,
+      max_days_old: String(days),
+      sort_by: "date",
+      "content-type": "application/json",
+    })}`;
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (res.status === 429) throw new Error("Adzuna : quota d'appels atteint pour aujourd'hui");
+    if (res.status === 401 || res.status === 403) throw new Error("Adzuna : identifiants refusés");
+    if (!res.ok) throw new Error(`Adzuna ${res.status}`);
+    const json = (await res.json()) as { results?: AzOffer[]; count?: number };
+    const results = json.results ?? [];
+    for (const o of results) {
+      const company = o.company?.display_name?.trim();
+      if (!company) continue;
+      out.push({
+        source: "adzuna",
+        externalId: String(o.id),
+        title: strip(o.title),
+        description: strip(o.description ?? ""),
+        url: o.redirect_url ?? null,
+        location: o.location?.display_name ?? null,
+        country,
+        companyName: company,
+        companyWebsite: null,
+        naf: null,
+        industryLabel: null,
+        sizeLabel: null,
+        contract: o.contract_type ?? null,
+        publishedAt: o.created ?? null,
+        contactName: null,
+        contactEmail: null,
+        contactPhone: null,
+      });
+    }
+    if (results.length < 50) break;
+  }
+  return out;
+}
+
+export const throttle = sleep;

@@ -22,3 +22,4 @@ export const IconPuzzle = ({ className }: P) => base(<path d="M10 4a2 2 0 114 0v
 export const IconEdit = ({ className }: P) => base(<><path d="M4 20h4L19 9l-4-4L4 16z" /></>, className);
 export const IconDots = ({ className }: P) => base(<><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>, className);
 export const IconCalendar = ({ className }: P) => base(<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18" /><path d="M8 3v4" /><path d="M16 3v4" /></>, className);
+export const IconBriefcase = ({ className }: P) => base(<><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2" /><path d="M3 13h18" /></>, className);

@@ -5,6 +5,7 @@ import { getAiSettings, getIntegrations, getViewer, listMembers, usedCalls } fro
 import { saveAi, saveProfile, saveWorkspace } from "@/app/actions";
 import { InviteBox } from "./InviteBox";
 import { OdooCard } from "./OdooForm";
+import { ProspectSources } from "./ProspectSources";
 import { isDemo } from "@/lib/supabase/server";
 import { SALES_CALL_TYPE } from "@/lib/types";
 
@@ -164,6 +165,7 @@ async function Integrations({ wsId, admin, status }: { wsId: string; admin: bool
   const hs = list.find((i) => i.provider === "hubspot");
   const odoo = list.find((i) => i.provider === "odoo");
   return (
+    <>
     <Card title="Intégrations" desc="Envoyez automatiquement le résumé de chaque appel dans votre CRM.">
       {status === "hubspot" && <p className="mb-4 rounded-xl bg-good-bg p-3 text-sm text-good">HubSpot est connecté.</p>}
       <div className="space-y-3">
@@ -183,6 +185,10 @@ async function Integrations({ wsId, admin, status }: { wsId: string; admin: bool
         ))}
       </div>
     </Card>
+    <Card title="Prospection" desc="Sources des offres d'emploi et des coordonnées des recruteurs pour la page Prospects.">
+      <ProspectSources connected={list.map((i) => i.provider)} admin={admin && !isDemo} />
+    </Card>
+    </>
   );
 }
 
