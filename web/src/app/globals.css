@@ -28,13 +28,18 @@ body { font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiase
 
 .bg-flugia { background: linear-gradient(90deg, #4361ee 0%, #4cc9f0 100%); }
 .text-flugia { background: linear-gradient(90deg, #4361ee, #4cc9f0); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.card { background: #fff; border: 1px solid var(--color-line); border-radius: var(--radius-card); }
-.btn { display: inline-flex; align-items: center; gap: .5rem; border-radius: 999px; padding: .55rem 1rem; font-weight: 600; font-size: .875rem; transition: all .15s; }
-.btn-primary { background: var(--color-cta); color: #fff; }
-.btn-primary:hover { background: var(--color-deep); }
-.btn-ghost { border: 1px solid var(--color-line); background: #fff; color: var(--color-ink); }
-.btn-ghost:hover { border-color: var(--color-cta); color: var(--color-cta); }
-.chip { display: inline-flex; align-items: center; gap: .35rem; border-radius: 999px; padding: .15rem .6rem; font-size: .75rem; font-weight: 600; }
-.input { width: 100%; border: 1px solid var(--color-line); border-radius: 12px; padding: .6rem .8rem; font-size: .9rem; background: #fff; }
-.input:focus { outline: 2px solid color-mix(in srgb, var(--color-cta) 30%, transparent); border-color: var(--color-cta); }
-.label { font-size: .8rem; font-weight: 600; color: var(--color-ink-2); }
+/* Composants dans une couche : les classes utilitaires (w-auto, h-9, py-0…) peuvent les ajuster. */
+@layer components {
+  .card { background: #fff; border: 1px solid var(--color-line); border-radius: var(--radius-card); }
+  .btn { display: inline-flex; align-items: center; gap: .5rem; border-radius: 999px; padding: .55rem 1rem; font-weight: 600; font-size: .875rem; transition: all .15s; }
+  .btn-primary { background: var(--color-cta); color: #fff; }
+  .btn-primary:hover { background: var(--color-deep); }
+  .btn-ghost { border: 1px solid var(--color-line); background: #fff; color: var(--color-ink); }
+  .btn-ghost:hover { border-color: var(--color-cta); color: var(--color-cta); }
+  .chip { display: inline-flex; align-items: center; gap: .35rem; border-radius: 999px; padding: .15rem .6rem; font-size: .75rem; font-weight: 600; }
+  .input { width: 100%; border: 1px solid var(--color-line); border-radius: 12px; padding: .6rem .8rem; font-size: .9rem; background: #fff; }
+  .input:focus { outline: 2px solid color-mix(in srgb, var(--color-cta) 30%, transparent); border-color: var(--color-cta); }
+  .label { font-size: .8rem; font-weight: 600; color: var(--color-ink-2); }
+  /* Listes déroulantes : flèche dessinée avec une marge à droite au lieu de la flèche native collée au bord. */
+  select.input { appearance: none; padding-right: 2.25rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%236b7280' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right .8rem center; background-size: 12px; }
+}

@@ -157,14 +157,6 @@ export async function listMembers(wsId: string): Promise<Member[]> {
   return (data ?? []) as Member[];
 }
 
-export async function createInvite(wsId: string, role: "admin" | "member"): Promise<string> {
-  if (isDemo) return "demo-invitation";
-  const sb = await supabaseServer();
-  const { data, error } = await sb.from("invitations").insert({ workspace_id: wsId, role }).select("token").single();
-  if (error) throw error;
-  return data.token as string;
-}
-
 export async function usedCalls(wsId: string): Promise<number> {
   if (isDemo) return demo().calls.filter((c) => !c.is_example).length;
   const sb = await supabaseServer();
