@@ -5,7 +5,20 @@ import { detectLanguage, industryFromNaf, looksLikeAgency, sizeFromTranche } fro
 import { classifyCompanies } from "./classify";
 import { fillApproaches } from "./approach";
 import { companyKey, offerMatches, type Watchlist } from "./filter";
-import { ADZUNA_COUNTRIES, getSourceKeys, searchAdzuna, searchFranceTravail, throttle, type RawOffer } from "./sources";
+import {
+  ADZUNA_COUNTRIES,
+  JOOBLE_DAILY_LIMIT,
+  bumpJoobleUsage,
+  getSourceKeys,
+  isJoobleCountry,
+  joobleUsedToday,
+  searchAdzuna,
+  searchFranceTravail,
+  searchJooble,
+  throttle,
+  type JoobleCountry,
+  type RawOffer,
+} from "./sources";
 
 const MAX_ADZUNA_CALLS = 70; // quota gratuit : 250 / jour, 25 / minute
 
@@ -29,8 +42,8 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
   if (!watchlists.length) return report;
 
   const keys = await getSourceKeys(workspaceId);
-  if (!keys.franceTravail && !keys.adzuna) {
-    const msg = "Aucune source d'offres configurée : ajoutez vos clés France Travail ou Adzuna dans Réglages › Intégrations.";
+  if (!keys.franceTravail && !keys.adzuna && !keys.jooble) {
+    const msg = "Aucune source d'offres configurée : ajoutez vos clés France Travail, Adzuna ou Jooble dans Réglages › Intégrations.";
     await db.from("prospect_watchlists").update({ last_error: msg, last_run_at: new Date().toISOString(), last_run_new: 0 }).eq("workspace_id", workspaceId);
     report.errors.push(msg);
     return report;
@@ -40,24 +53,34 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
   const days = opts.days ?? (watchlists.some((w) => !w.last_run_at) ? 7 : 2);
 
   // 1. Requêtes uniques (source × pays × mot-clé)
-  const queries = new Map<string, { source: "france_travail" | "adzuna"; country: string; keyword: string }>();
+  const queries = new Map<string, { source: RawOffer["source"]; country: string; keyword: string }>();
   for (const w of watchlists)
     for (const country of w.countries)
       for (const keyword of keywordsFor(w.roles, w.keywords, country)) {
         if (country === "fr" && keys.franceTravail && /^[\x00-\x7FÀ-ÿ' -]+$/.test(keyword))
           queries.set(`ft|fr|${keyword.toLowerCase()}`, { source: "france_travail", country, keyword });
         if (keys.adzuna && ADZUNA_COUNTRIES.has(country)) queries.set(`az|${country}|${keyword.toLowerCase()}`, { source: "adzuna", country, keyword });
+        if (keys.jooble && isJoobleCountry(country) && keys.jooble.keys[country])
+          queries.set(`jb|${country}|${keyword.toLowerCase()}`, { source: "jooble", country, keyword });
       }
 
   // 2. Interrogation des sources
   const raw = new Map<string, RawOffer>();
   let adzunaCalls = 0;
+  let joobleUsage = keys.jooble?.usage ?? {};
   const failures = new Set<string>();
   for (const q of queries.values()) {
     try {
       let found: RawOffer[] = [];
       if (q.source === "france_travail") found = await searchFranceTravail(keys.franceTravail!, q.keyword, days);
-      else {
+      else if (q.source === "jooble") {
+        // Une clé par pays, 100 requêtes / jour / clé (compteur partagé avec les tests de clé)
+        const c = q.country as JoobleCountry;
+        if (failures.has(`jooble|${c}`) || joobleUsedToday(joobleUsage, c) >= JOOBLE_DAILY_LIMIT) continue;
+        joobleUsage = bumpJoobleUsage(joobleUsage, c);
+        found = await searchJooble(keys.jooble!.keys[c]!, c, q.keyword, days);
+        await throttle(300);
+      } else {
         if (adzunaCalls >= MAX_ADZUNA_CALLS || failures.has("adzuna")) continue;
         adzunaCalls++;
         found = await searchAdzuna(keys.adzuna!, q.country, q.keyword, days);
@@ -66,11 +89,12 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
       for (const o of found) if (titleMatches(o.title, q.keyword)) raw.set(`${o.source}|${o.externalId}`, o);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (/identifiants|quota/i.test(msg)) failures.add(q.source === "adzuna" ? "adzuna" : "france_travail");
+      if (/identifiants|quota|clé refusée/i.test(msg)) failures.add(q.source === "jooble" ? `jooble|${q.country}` : q.source);
       if (!report.errors.includes(msg)) report.errors.push(msg);
       if (q.source === "france_travail" && /identifiants/.test(msg)) break;
     }
   }
+  if (keys.jooble) await saveJoobleUsage(db, workspaceId, joobleUsage);
   report.fetched = raw.size;
   if (!raw.size) return finish(db, watchlists, report);
 
@@ -243,6 +267,17 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
     );
 
   return finish(db, watchlists, report, kept);
+}
+
+/** Enregistre le compteur quotidien Jooble (integrations.config.usage) sans toucher aux clés. */
+async function saveJoobleUsage(db: ReturnType<typeof supabaseAdmin>, workspaceId: string, usage: Record<string, unknown>) {
+  const { data } = await db.from("integrations").select("config").eq("workspace_id", workspaceId).eq("provider", "jooble").maybeSingle();
+  if (!data) return;
+  await db
+    .from("integrations")
+    .update({ config: { ...((data.config as Record<string, unknown>) ?? {}), usage } })
+    .eq("workspace_id", workspaceId)
+    .eq("provider", "jooble");
 }
 
 async function finish(

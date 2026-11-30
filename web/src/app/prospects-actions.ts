@@ -7,7 +7,7 @@ import { isDemo, supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
 import { FLUGIA_ROLES } from "@/lib/prospects/roles";
 import { ACTIVITY_KINDS, COUNTRIES, INDUSTRIES, LANGUAGES, SIZES, STATUSES } from "@/lib/prospects/taxonomy";
 import { findRecruiters, revealContact } from "@/lib/prospects/lusha";
-import { franceTravailToken } from "@/lib/prospects/sources";
+import { bumpJoobleUsage, franceTravailToken, isJoobleCountry, joobleRequest, parseJoobleKeys, type JoobleUsage } from "@/lib/prospects/sources";
 import { odooConnected, publishProspectToOdoo } from "@/lib/integrations/odoo";
 import { fillApproaches } from "@/lib/prospects/approach";
 
@@ -255,5 +255,48 @@ export async function removeProspectSource(provider: "france_travail" | "adzuna"
   const v = await viewer();
   if (v.role === "member") throw new Error("Réservé aux administrateurs");
   await supabaseAdmin().from("integrations").delete().eq("workspace_id", v.workspace.id).eq("provider", provider);
+  revalidatePath("/reglages/integrations");
+}
+
+// ───────────── Jooble : une clé par pays ─────────────
+
+async function joobleRow(wsId: string) {
+  const { data } = await supabaseAdmin().from("integrations").select("access_token,config").eq("workspace_id", wsId).eq("provider", "jooble").maybeSingle();
+  return data as { access_token: string | null; config: { usage?: JoobleUsage } | null } | null;
+}
+const joobleLabel = (keys: object) => `Jooble · ${Object.keys(keys).map((c) => c.toUpperCase()).join(" · ")}`;
+
+/** Teste la clé sur le domaine Jooble du pays (1 requête du quota), puis l'enregistre. */
+export async function saveJoobleKey(country: string, _prev: Result, form: FormData): Promise<Result> {
+  try {
+    const v = await viewer();
+    if (v.role === "member") return { error: "Réservé aux administrateurs." };
+    if (!isJoobleCountry(country)) return { error: "Pays non pris en charge." };
+    const key = String(form.get("api_key") ?? "").trim();
+    if (key.length < 10) return { error: "Clé API requise." };
+    const { totalCount } = await joobleRequest(country, key, { keywords: "commercial", ResultOnPage: "1" });
+    const row = await joobleRow(v.workspace.id);
+    const keys = { ...parseJoobleKeys(row?.access_token ?? null), [country]: key };
+    const usage = bumpJoobleUsage(row?.config?.usage ?? {}, country);
+    await supabaseAdmin()
+      .from("integrations")
+      .upsert({ workspace_id: v.workspace.id, provider: "jooble", connected_by: v.user_id, access_token: JSON.stringify(keys), config: { ...(row?.config ?? {}), usage }, account_label: joobleLabel(keys) });
+    revalidatePath("/reglages/integrations");
+    return { ok: true, message: `Clé valide · ${totalCount.toLocaleString("fr-FR")} offres « commercial » en ce moment.` };
+  } catch (e) {
+    return { error: msg(e) };
+  }
+}
+
+/** Supprime la clé d'un pays (et l'intégration s'il n'en reste aucune). */
+export async function removeJoobleKey(country: string) {
+  const v = await viewer();
+  if (v.role === "member") throw new Error("Réservé aux administrateurs");
+  const row = await joobleRow(v.workspace.id);
+  const keys = parseJoobleKeys(row?.access_token ?? null);
+  if (isJoobleCountry(country)) delete keys[country];
+  const q = supabaseAdmin().from("integrations");
+  if (!Object.keys(keys).length) await q.delete().eq("workspace_id", v.workspace.id).eq("provider", "jooble");
+  else await q.update({ access_token: JSON.stringify(keys), account_label: joobleLabel(keys) }).eq("workspace_id", v.workspace.id).eq("provider", "jooble");
   revalidatePath("/reglages/integrations");
 }

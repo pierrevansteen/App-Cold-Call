@@ -6,6 +6,7 @@ import { saveAi, saveProfile, saveWorkspace } from "@/app/actions";
 import { AddUserForm, UserRowActions } from "./UserManager";
 import { OdooCard } from "./OdooForm";
 import { ProspectSources } from "./ProspectSources";
+import { getJoobleStatus } from "@/lib/prospects/sources";
 import { Watchlists } from "./Watchlists";
 import { isDemo } from "@/lib/supabase/server";
 import { SALES_CALL_TYPE } from "@/lib/types";
@@ -169,7 +170,7 @@ async function Ai({ wsId, admin }: { wsId: string; admin: boolean }) {
 }
 
 async function Integrations({ wsId, admin, status }: { wsId: string; admin: boolean; status?: string }) {
-  const list = await getIntegrations(wsId);
+  const [list, jooble] = await Promise.all([getIntegrations(wsId), isDemo ? [] : getJoobleStatus(wsId)]);
   const hs = list.find((i) => i.provider === "hubspot");
   const odoo = list.find((i) => i.provider === "odoo");
   return (
@@ -194,7 +195,7 @@ async function Integrations({ wsId, admin, status }: { wsId: string; admin: bool
       </div>
     </Card>
     <Card title="Prospection" desc="Sources des offres d'emploi et des coordonnées des recruteurs pour la page Prospects.">
-      <ProspectSources connected={list.map((i) => i.provider)} admin={admin && !isDemo} />
+      <ProspectSources connected={list.map((i) => i.provider)} admin={admin && !isDemo} jooble={jooble} />
     </Card>
     </>
   );

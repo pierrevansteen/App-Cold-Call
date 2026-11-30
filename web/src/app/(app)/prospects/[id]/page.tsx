@@ -5,7 +5,7 @@ import { getViewer, listMembers } from "@/lib/data";
 import { getSourceKeys } from "@/lib/prospects/sources";
 import { getProspect } from "@/lib/prospects/data";
 import { ROLE_BY_KEY } from "@/lib/prospects/roles";
-import { ACTIVITY_LABEL, COUNTRY_LABEL, INDUSTRIES, INDUSTRY_LABEL, LANGUAGE_LABEL, SIZES, SIZE_LABEL } from "@/lib/prospects/taxonomy";
+import { ACTIVITY_LABEL, COUNTRY_LABEL, INDUSTRIES, INDUSTRY_LABEL, LANGUAGE_LABEL, SIZES, SIZE_LABEL, SOURCE_LABEL } from "@/lib/prospects/taxonomy";
 import { updateCompany } from "@/app/prospects-actions";
 import { odooBaseUrl, odooRecordUrl } from "@/lib/integrations/odoo";
 import { fmtDate, fmtHour } from "@/lib/format";
@@ -79,7 +79,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
                     <span className="text-xs text-muted">{fmtDate(o.published_at ?? o.created_at, { day: "numeric", month: "short", year: "numeric" })}</span>
                   </div>
                   <div className="mt-1 text-xs text-muted">
-                    {[o.location, o.contract, o.language && LANGUAGE_LABEL[o.language], o.source === "france_travail" ? "France Travail" : "Adzuna"].filter(Boolean).join(" · ")}
+                    {[o.location, o.contract, o.language && LANGUAGE_LABEL[o.language], SOURCE_LABEL[o.source]].filter(Boolean).join(" · ")}
                   </div>
                   {o.description && (
                     <details className="mt-1">

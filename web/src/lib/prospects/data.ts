@@ -24,7 +24,7 @@ export interface JobOffer {
   id: string;
   company_id: string;
   watchlist_ids: string[];
-  source: "france_travail" | "adzuna";
+  source: "france_travail" | "adzuna" | "jooble";
   title: string;
   description: string | null;
   url: string | null;

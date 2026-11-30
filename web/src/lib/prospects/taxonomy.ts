@@ -58,10 +58,10 @@ export const LANGUAGES = [
 export const LANGUAGE_LABEL: Record<string, string> = Object.fromEntries(LANGUAGES.map((l) => [l.key, l.label]));
 
 export const COUNTRIES = [
-  { key: "be", label: "Belgique", sources: "Adzuna" },
-  { key: "fr", label: "France", sources: "France Travail + Adzuna" },
-  { key: "ch", label: "Suisse", sources: "Adzuna" },
-  { key: "lu", label: "Luxembourg", sources: "Aucune source gratuite pour l'instant" },
+  { key: "be", label: "Belgique", sources: "Adzuna + Jooble" },
+  { key: "fr", label: "France", sources: "France Travail + Adzuna + Jooble" },
+  { key: "ch", label: "Suisse", sources: "Adzuna + Jooble" },
+  { key: "lu", label: "Luxembourg", sources: "Jooble" },
 ] as const;
 export const COUNTRY_LABEL: Record<string, string> = Object.fromEntries(COUNTRIES.map((c) => [c.key, c.label]));
 
@@ -116,3 +116,6 @@ export function detectLanguage(text: string): string | null {
   }
   return bestScore >= 2 ? best : null;
 }
+
+/** Site d'origine d'une offre d'emploi. */
+export const SOURCE_LABEL: Record<string, string> = { france_travail: "France Travail", adzuna: "Adzuna", jooble: "Jooble" };
