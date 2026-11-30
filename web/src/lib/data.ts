@@ -1,5 +1,5 @@
 import "server-only";
-import { isDemo, supabaseServer } from "./supabase/server";
+import { isDemo, supabaseAdmin, supabaseServer } from "./supabase/server";
 import { EXAMPLE_CALLS } from "./demo/examples";
 import { DEFAULT_AI_SETTINGS, type AiSettings, type Call, type Member, type NextStep, type Viewer } from "./types";
 import type { FollowUpKit } from "./analysis/schema";
@@ -183,4 +183,18 @@ export async function getIntegrations(wsId: string): Promise<{ provider: string;
   const sb = await supabaseServer();
   const { data } = await sb.from("integrations").select("provider,account_label").eq("workspace_id", wsId);
   return data ?? [];
+}
+
+/** L'extension Chrome a-t-elle été connectée à ce compte (jeton délivré) ? */
+export async function extensionStatus(userId: string, wsId: string): Promise<{ connected: boolean; lastUsed: string | null }> {
+  if (isDemo) return { connected: false, lastUsed: null };
+  const { data } = await supabaseAdmin()
+    .from("extension_tokens")
+    .select("created_at,last_used_at")
+    .eq("user_id", userId)
+    .eq("workspace_id", wsId)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const t = data?.[0];
+  return { connected: !!t, lastUsed: t?.last_used_at ?? null };
 }
