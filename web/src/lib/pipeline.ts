@@ -5,6 +5,7 @@ import { analyzeCall } from "./analysis/analyze";
 import { duration, talkRatio } from "./analysis/derive";
 import { DEFAULT_AI_SETTINGS, type AiSettings } from "./types";
 import { syncCallToHubspot } from "./integrations/hubspot";
+import { syncCallToOdoo } from "./integrations/odoo";
 
 /**
  * Traite un appel enregistré : transcription → analyse IA → enregistrement des résultats
@@ -74,6 +75,7 @@ export async function processCall(callId: string) {
 
     // 4. CRM (best effort)
     await syncCallToHubspot(callId).catch((e) => console.error("HubSpot", e));
+    await syncCallToOdoo(callId).catch((e) => console.error("Odoo", e));
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await setStatus("failed", { error: msg });
