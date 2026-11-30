@@ -3,7 +3,7 @@ import { supabaseAdmin } from "./supabase/server";
 import { transcribe } from "./analysis/transcribe";
 import { analyzeCall } from "./analysis/analyze";
 import { duration, talkRatio } from "./analysis/derive";
-import { DEFAULT_AI_SETTINGS, type AiSettings } from "./types";
+import { DEFAULT_AI_SETTINGS, SALES_CALL_TYPE, normalizeCallTypes, type AiSettings } from "./types";
 import { syncCallToHubspot } from "./integrations/hubspot";
 import { syncCallToOdoo } from "./integrations/odoo";
 
@@ -32,7 +32,11 @@ export async function processCall(callId: string) {
 
     // 2. Analyse
     await setStatus("analyzing", { transcript: segments, duration_sec: duration(segments), talk_ratio_rep: talkRatio(segments) });
-    const a = await analyzeCall(segments, settings);
+    settings.call_types = normalizeCallTypes(settings.call_types);
+    const a = await analyzeCall(segments, settings, call.call_type);
+    // Type choisi par l'utilisateur prioritaire ; sinon détection IA, ramenée à la liste de l'espace.
+    const detected = settings.call_types.find((t) => t.toLowerCase() === String(a.call_type ?? "").trim().toLowerCase());
+    const callType = call.call_type ?? detected ?? (settings.call_types.includes("Autre") ? "Autre" : SALES_CALL_TYPE);
 
     // 3. Résultats
     await db.from("call_moments").delete().eq("call_id", callId);
@@ -61,6 +65,7 @@ export async function processCall(callId: string) {
       title: call.title === "Appel" ? a.title : call.title,
       prospect_name: call.prospect_name ?? a.prospect_name,
       prospect_company: call.prospect_company ?? a.prospect_company,
+      call_type: callType,
       outcome: a.outcome,
       verdict: a.verdict,
       verdict_reason: a.verdict_reason,

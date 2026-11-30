@@ -29,6 +29,7 @@ export interface AiSettings {
   glossary: string | null;
   objection_taxonomy: string[];
   persona: string | null;
+  call_types: string[];
 }
 
 export interface NextStep {
@@ -49,6 +50,8 @@ export interface Call {
   duration_sec: number | null;
   status: CallStatus;
   is_example: boolean;
+  /** Type d'appel (Vente, Support client…). null = pas encore déterminé. */
+  call_type: string | null;
   outcome: AnalysisResult["outcome"] | null;
   verdict: AnalysisResult["verdict"] | null;
   verdict_reason: string | null;
@@ -69,6 +72,21 @@ export interface Viewer {
   workspaces: Pick<Workspace, "id" | "name">[];
 }
 
+/** Type d'appel réservé : seuls ces appels alimentent les analytics commerciales. */
+export const SALES_CALL_TYPE = "Vente";
+export const DEFAULT_CALL_TYPES = [SALES_CALL_TYPE, "Support client", "Interne", "Collaboration", "Autre"] as const;
+/** Les appels sans type (antérieurs à la fonctionnalité) sont considérés comme des ventes. */
+export const isSalesCall = (c: Pick<Call, "call_type">) => (c.call_type ?? SALES_CALL_TYPE) === SALES_CALL_TYPE;
+/** Liste des types d'un espace : « Vente » toujours en tête, sans doublon. */
+export function normalizeCallTypes(list: string[] | null | undefined): string[] {
+  const out = [SALES_CALL_TYPE];
+  for (const t of list ?? []) {
+    const x = t.trim().slice(0, 40);
+    if (x && !out.some((o) => o.toLowerCase() === x.toLowerCase())) out.push(x);
+  }
+  return out;
+}
+
 export const DEFAULT_AI_SETTINGS: AiSettings = {
   analysis_language: "fr",
   industry: null,
@@ -79,4 +97,5 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   glossary: null,
   objection_taxonomy: ["Prix / Budget", "Timing", "Besoin pas clair", "Concurrence", "Validation interne", "Confiance"],
   persona: null,
+  call_types: [...DEFAULT_CALL_TYPES],
 };

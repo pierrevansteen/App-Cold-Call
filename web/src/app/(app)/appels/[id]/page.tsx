@@ -1,18 +1,20 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { getCall } from "@/lib/data";
+import { getAiSettings, getCall } from "@/lib/data";
 import { PageHeader } from "@/components/PageHeader";
 import { OutcomeBadge } from "@/components/Badges";
 import { fmtDate, fmtDuration, fmtHour } from "@/lib/format";
 import { CallView } from "./CallView";
 import { CallActions } from "./CallActions";
 import { AutoRefresh } from "./AutoRefresh";
+import { CallTypePicker } from "./CallTypePicker";
 
 export default async function CallPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const call = await getCall(id);
   if (!call) notFound();
+  const ai = await getAiSettings(call.workspace_id);
 
   return (
     <>
@@ -24,6 +26,7 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
         <CallActions id={call.id} isExample={call.is_example} />
       </PageHeader>
       <div className="-mt-3 mb-6 flex flex-wrap items-center gap-2 text-sm text-ink-2">
+        <CallTypePicker id={call.id} value={call.call_type} types={ai.call_types} disabled={call.is_example} />
         {call.is_example && <span className="chip bg-soft text-cta">Appel d&apos;exemple</span>}
         {call.prospect_name && (
           <span className="chip border border-line bg-white">

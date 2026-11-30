@@ -18,6 +18,7 @@ export async function createUpload(opts: {
   title?: string | null;
   prospectName?: string | null;
   startedAt?: string | null;
+  callType?: string | null;
 }) {
   const quota = await canRecord(opts.workspaceId);
   if (!quota.ok) throw new Response(JSON.stringify({ error: "Vos appels offerts sont épuisés. Passez à l'abonnement pour continuer." }), { status: 402 });
@@ -32,6 +33,7 @@ export async function createUpload(opts: {
       prospect_name: opts.prospectName || null,
       platform: ["meet", "teams", "zoom", "upload"].includes(opts.platform) ? opts.platform : "other",
       started_at: opts.startedAt || new Date().toISOString(),
+      call_type: opts.callType ? String(opts.callType).slice(0, 40) : null,
       status: "recording",
     })
     .select("id")

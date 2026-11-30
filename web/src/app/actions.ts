@@ -16,7 +16,7 @@ import {
   updateCallFields,
 } from "@/lib/data";
 import { generateFollowUp } from "@/lib/analysis/analyze";
-import type { AiSettings } from "@/lib/types";
+import { normalizeCallTypes, type AiSettings } from "@/lib/types";
 import { isDemo, supabaseServer } from "@/lib/supabase/server";
 import { connectOdoo, disconnectOdoo } from "@/lib/integrations/odoo";
 import { disconnectCalendarAccount } from "@/lib/calendar";
@@ -34,6 +34,17 @@ export async function toggleStep(stepId: string, done: boolean, callId: string) 
   await viewerOrThrow();
   await setStepDone(stepId, done);
   revalidatePath(`/appels/${callId}`);
+}
+
+/** Changement manuel du type d'appel (Vente, Support client…). */
+export async function setCallType(callId: string, type: string) {
+  const v = await viewerOrThrow();
+  const types = (await getAiSettings(v.workspace.id)).call_types;
+  if (!types.includes(type)) throw new Error("Type d'appel inconnu");
+  await updateCallFields(callId, { call_type: type });
+  revalidatePath(`/appels/${callId}`);
+  revalidatePath("/appels");
+  revalidatePath("/analytics");
 }
 
 export async function removeCall(callId: string) {
@@ -109,6 +120,7 @@ export async function saveAi(form: FormData) {
     glossary: str("glossary"),
     objection_taxonomy: tags("objection_taxonomy"),
     persona: str("persona"),
+    call_types: normalizeCallTypes(tags("call_types")),
   };
   await saveAiSettings(v.workspace.id, s);
   revalidatePath("/reglages/ia");

@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { IconUpload } from "@/components/icons";
 
-export function UploadForm({ disabled }: { disabled: boolean }) {
+export function UploadForm({ disabled, callTypes }: { disabled: boolean; callTypes: string[] }) {
   const router = useRouter();
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
 
@@ -17,7 +17,7 @@ export function UploadForm({ disabled }: { disabled: boolean }) {
     const r1 = await fetch("/api/calls/upload", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ filename: file.name, title: form.get("title"), prospect: form.get("prospect") }),
+      body: JSON.stringify({ filename: file.name, title: form.get("title"), prospect: form.get("prospect"), callType: form.get("call_type") || null }),
     });
     const j1 = await r1.json().catch(() => ({}));
     if (!r1.ok) return fail(j1.error ?? "Échec de l'import");
@@ -42,6 +42,13 @@ export function UploadForm({ disabled }: { disabled: boolean }) {
         <input name="title" placeholder="Titre (optionnel)" className="input" />
         <input name="prospect" placeholder="Nom du prospect (optionnel)" className="input" />
       </div>
+      <label className="block space-y-1.5">
+        <span className="label">Type d&apos;appel</span>
+        <select name="call_type" defaultValue="" className="input">
+          <option value="">Détection automatique</option>
+          {callTypes.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+      </label>
       {state.error && <p className="text-sm text-bad">{state.error}</p>}
       <button disabled={disabled || state.busy} className="btn btn-primary disabled:opacity-50">
         {state.busy ? "Envoi en cours…" : "Analyser l'appel"}

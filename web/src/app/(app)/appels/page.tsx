@@ -4,7 +4,7 @@ import { OutcomeBadge } from "@/components/Badges";
 import { AutoRefresh } from "./[id]/AutoRefresh";
 import { getViewer, listCalls } from "@/lib/data";
 import { VERDICT_LABEL, callName, fmtDuration, relativeDay } from "@/lib/format";
-import type { Call } from "@/lib/types";
+import { isSalesCall, type Call } from "@/lib/types";
 
 const FILTERS = [
   { key: "tous", label: "Tous", test: () => true },
@@ -79,6 +79,7 @@ export default async function Calls({ searchParams }: { searchParams: Promise<{ 
               >
                 <div className="font-semibold">
                   {c.title} {c.is_example && <span className="chip ml-1 bg-soft text-muted">Exemple</span>}
+                  {c.call_type && <span className={`chip ml-1 ${isSalesCall(c) ? "bg-good-bg text-good" : "bg-soft text-ink-2"}`}>{c.call_type}</span>}
                 </div>
                 <div className="text-sm">
                   {callName(c)}

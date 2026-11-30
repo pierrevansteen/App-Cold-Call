@@ -6,6 +6,7 @@ import { saveAi, saveProfile, saveWorkspace } from "@/app/actions";
 import { InviteBox } from "./InviteBox";
 import { OdooCard } from "./OdooForm";
 import { isDemo } from "@/lib/supabase/server";
+import { SALES_CALL_TYPE } from "@/lib/types";
 
 const SECTIONS = [
   { key: "compte", label: "Mon compte" },
@@ -130,6 +131,14 @@ async function Ai({ wsId, admin }: { wsId: string; admin: boolean }) {
             <select name="analysis_language" defaultValue={s.analysis_language} className="input">
               <option value="fr">Français</option><option value="en">Anglais</option><option value="nl">Néerlandais</option><option value="es">Espagnol</option>
             </select>
+          </Field>
+          <Field label="Types d'appel" hint="Un par ligne. « Vente » est toujours présent : seuls les appels de vente alimentent « Ce qui fait signer », « Objections » et « Signaux d'achat ». L'IA détecte le type automatiquement, modifiable sur chaque appel.">
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {s.call_types.map((t) => (
+                <span key={t} className={`chip ${t === SALES_CALL_TYPE ? "bg-good-bg text-good" : "bg-soft text-ink-2"}`}>{t}</span>
+              ))}
+            </div>
+            <textarea name="call_types" rows={5} defaultValue={s.call_types.join("\n")} className="input" />
           </Field>
           <Field label="Secteur d'activité"><input name="industry" defaultValue={s.industry ?? ""} className="input" placeholder="Ex. logiciel marketing pour PME" /></Field>
           <Field label="Vos offres" hint="Ce que vous vendez, à qui et à quel prix. 600 caractères maximum.">

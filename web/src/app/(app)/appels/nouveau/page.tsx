@@ -1,11 +1,11 @@
 import { PageHeader } from "@/components/PageHeader";
 import { UploadForm } from "./UploadForm";
 import { isDemo } from "@/lib/supabase/server";
-import { extensionStatus, getViewer } from "@/lib/data";
+import { extensionStatus, getAiSettings, getViewer } from "@/lib/data";
 
 export default async function NewCall() {
   const v = (await getViewer())!;
-  const ext = await extensionStatus(v.user_id, v.workspace.id);
+  const [ext, ai] = await Promise.all([extensionStatus(v.user_id, v.workspace.id), getAiSettings(v.workspace.id)]);
   return (
     <>
       <PageHeader title="Enregistrer un appel" />
@@ -39,7 +39,7 @@ export default async function NewCall() {
         <section id="import" className="card p-6">
           <h2 className="text-lg font-bold">Importer un enregistrement</h2>
           <p className="mt-1 text-sm text-muted">MP3, M4A, WAV, WEBM ou MP4, 500 Mo maximum.</p>
-          <UploadForm disabled={isDemo} />
+          <UploadForm disabled={isDemo} callTypes={ai.call_types} />
         </section>
       </div>
     </>

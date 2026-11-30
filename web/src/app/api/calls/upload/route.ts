@@ -16,6 +16,7 @@ export async function POST(req: Request) {
       ext: String(body.filename ?? "").split(".").pop(),
       title: body.title,
       prospectName: body.prospect,
+      callType: body.callType || null,
     });
     return Response.json({ id: res.id, uploadUrl: res.uploadUrl });
   } catch (e) {

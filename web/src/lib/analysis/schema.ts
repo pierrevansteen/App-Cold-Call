@@ -31,6 +31,7 @@ export const CoachingAxis = z.object({
 export type CoachingAxis = z.infer<typeof CoachingAxis>;
 
 export const AnalysisResult = z.object({
+  call_type: z.string().nullable().optional().describe("Type d'appel, choisi exactement dans la liste fournie"),
   title: z.string(),
   prospect_name: z.string().nullable(),
   prospect_company: z.string().nullable(),
