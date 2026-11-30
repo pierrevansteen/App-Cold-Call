@@ -32,6 +32,14 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
         title="Prospects"
         subtitle={`Personnes à appeler dans les entreprises qui recrutent sur des postes que FLUGIA peut prendre en charge${lastRun ? ` · mis à jour ${relativeDay(lastRun).toLowerCase()}` : ""}`}
       >
+        {lists.length > 0 && (
+          <form role="search" className="w-full sm:w-auto">
+            {status && <input type="hidden" name="statut" value={status} />}
+            {list && <input type="hidden" name="liste" value={list.id} />}
+            {order === "asc" && <input type="hidden" name="ordre" value="asc" />}
+            <input name="q" type="search" defaultValue={sp.q ?? ""} placeholder="Entreprise, poste ou contact…" aria-label="Rechercher" className="input h-9 w-full rounded-full py-0 sm:w-64" />
+          </form>
+        )}
         {lists.length > 0 && !isDemo && <RefreshButton />}
       </PageHeader>
 
@@ -53,23 +61,23 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
         </section>
       ) : (
         <>
-          <form className="mb-4 flex flex-wrap items-center gap-2">
-            <select name="statut" defaultValue={status ?? ""} className="input w-auto" aria-label="Statut">
+          <form className="mb-4 flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1">
+            {sp.q && <input type="hidden" name="q" value={sp.q} />}
+            <select name="statut" defaultValue={status ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Statut">
               <option value="">Tous les statuts</option>
               {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
             </select>
-            <select name="liste" defaultValue={list?.id ?? ""} className="input w-auto" aria-label="Liste">
+            <select name="liste" defaultValue={list?.id ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Liste">
               <option value="">Toutes les listes</option>
               {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.active ? "" : " (en pause)"}</option>)}
             </select>
-            <select name="ordre" defaultValue={order} className="input w-auto" aria-label="Tri">
+            <select name="ordre" defaultValue={order} className="input h-9 w-auto shrink-0 py-0" aria-label="Tri">
               <option value="desc">Plus récentes d&apos;abord</option>
               <option value="asc">Plus anciennes d&apos;abord</option>
             </select>
-            <input name="q" defaultValue={sp.q ?? ""} placeholder="Entreprise, poste ou contact…" className="input w-full sm:w-56" />
-            <button className="btn btn-ghost">Filtrer</button>
-            {filtered && <Link href="/prospects" className="text-sm text-muted hover:text-cta">Réinitialiser</Link>}
-            <span className="ml-auto text-sm text-muted">{rows.length} offre{rows.length > 1 ? "s" : ""}</span>
+            <button className="btn btn-ghost h-9 shrink-0 py-0">Filtrer</button>
+            {filtered && <Link href="/prospects" className="shrink-0 text-sm text-muted hover:text-cta">Réinitialiser</Link>}
+            <span className="ml-auto shrink-0 pl-2 text-sm text-muted">{rows.length} offre{rows.length > 1 ? "s" : ""}{sp.q ? ` pour « ${sp.q} »` : ""}</span>
           </form>
 
           <div className="card overflow-hidden">

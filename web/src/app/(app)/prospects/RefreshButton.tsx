@@ -21,7 +21,7 @@ export function RefreshButton() {
     }, 30_000);
   };
   return (
-    <button onClick={run} disabled={state === "running"} className="btn btn-ghost" title="Les offres sont aussi récupérées automatiquement chaque matin à 6 h">
+    <button onClick={run} disabled={state === "running"} className="btn btn-ghost h-9 py-0" title="Les offres sont aussi récupérées automatiquement chaque matin à 6 h">
       {state === "running" ? "Recherche en cours… (quelques minutes)" : state === "error" ? "Échec, réessayer" : "Mettre à jour maintenant"}
     </button>
   );
