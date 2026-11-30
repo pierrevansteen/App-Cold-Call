@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { OutcomeBadge } from "@/components/Badges";
+import { AutoRefresh } from "./[id]/AutoRefresh";
 import { getViewer, listCalls } from "@/lib/data";
 import { VERDICT_LABEL, callName, fmtDuration, relativeDay } from "@/lib/format";
 import type { Call } from "@/lib/types";
@@ -61,6 +62,7 @@ export default async function Calls({ searchParams }: { searchParams: Promise<{ 
         </form>
       </div>
 
+      {all.some((c) => c.status !== "ready" && c.status !== "failed") && <AutoRefresh every={10000} />}
       <div className="card overflow-hidden">
         <div className="hidden grid-cols-[2fr_1.5fr_1fr_1fr] gap-4 border-b border-line bg-softer px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted md:grid">
           <span>Appel</span><span>Prospect</span><span>Date</span><span>Issue</span>
