@@ -22,6 +22,25 @@ async function getRec() {
   return rec;
 }
 
+// Promesse avec délai maximum : évite qu'une étape bloquée laisse l'extension sur « Envoi… » indéfiniment.
+function withTimeout(promise, ms, message) {
+  let t;
+  return Promise.race([promise, new Promise((_, rej) => (t = setTimeout(() => rej(new Error(message)), ms)))]).finally(() => clearTimeout(t));
+}
+
+// Garde le service worker éveillé pendant l'envoi (Chrome l'arrête après 30 s d'inactivité).
+function keepAlive() {
+  const id = setInterval(() => chrome.runtime.getPlatformInfo(() => {}), 20_000);
+  return () => clearInterval(id);
+}
+
+// Si le service worker a redémarré pendant un envoi, l'état « uploading » est orphelin : on le libère.
+async function recoverStuckUpload() {
+  const rec = await getRec();
+  if (rec.status !== "uploading" || stopping) return rec;
+  return setState({ status: "idle", lastUrl: null, error: "L'envoi a été interrompu. Si l'appel n'apparaît pas dans FLUGIA, relancez un enregistrement." });
+}
+
 async function setState(patch) {
   const next = { ...(await getRec()), ...patch };
   await chrome.storage.session.set({ rec: next });
@@ -72,19 +91,25 @@ async function stop(reason) {
   const rec = await getRec();
   if (rec.status !== "recording" || stopping) return;
   stopping = true;
+  const release = keepAlive();
   try {
-    await setState({ status: "uploading", stopReason: reason });
+    await setState({ status: "uploading", stopReason: reason, uploadStartedAt: new Date().toISOString() });
     // URL d'envoi fraîche (les URL signées expirent après 2 h)
-    const { uploadUrl } = await api("/api/extension/upload", { id: rec.callId });
-    const res = await chrome.runtime.sendMessage({ target: "offscreen", type: "stop", uploadUrl });
+    const { uploadUrl } = await withTimeout(api("/api/extension/upload", { id: rec.callId }), 60_000, "FLUGIA ne répond pas. Réessayez.");
+    const res = await withTimeout(
+      chrome.runtime.sendMessage({ target: "offscreen", type: "stop", uploadUrl }),
+      15 * 60_000,
+      "L'envoi de l'audio a pris trop de temps. Vérifiez votre connexion."
+    );
     if (!res?.ok) throw new Error(res?.error ?? "Envoi de l'audio impossible");
-    const done = await api("/api/extension/upload/complete", { id: rec.callId });
+    const done = await withTimeout(api("/api/extension/upload/complete", { id: rec.callId }), 120_000, "FLUGIA n'a pas confirmé la réception. Vérifiez l'appel dans FLUGIA.");
     await setState({ status: "idle", lastUrl: done.url, error: null });
     notify("Appel enregistré dans FLUGIA", "L'analyse arrive dans quelques minutes.", done.url);
   } catch (e) {
     await setState({ status: "idle", error: e.message });
     notify("Enregistrement non envoyé", e.message);
   } finally {
+    release();
     stopping = false;
     chrome.offscreen.closeDocument().catch(() => {});
   }
@@ -106,7 +131,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       } else if (msg.type === "trackEnded") {
         await stop("capture interrompue");
       } else if (msg.type === "getRec") {
-        reply(await getRec());
+        reply(await recoverStuckUpload());
+      } else if (msg.type === "reset") {
+        stopping = false;
+        chrome.offscreen.closeDocument().catch(() => {});
+        reply(await setState({ status: "idle", error: null }));
       }
     } catch (e) {
       await setState({ status: "idle", error: e.message });
