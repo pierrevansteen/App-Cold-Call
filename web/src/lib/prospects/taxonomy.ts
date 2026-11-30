@@ -61,7 +61,7 @@ export const COUNTRIES = [
   { key: "be", label: "Belgique", sources: "Adzuna + Jooble" },
   { key: "fr", label: "France", sources: "France Travail + Adzuna + Jooble" },
   { key: "ch", label: "Suisse", sources: "Adzuna + Jooble" },
-  { key: "lu", label: "Luxembourg", sources: "Jooble" },
+  { key: "lu", label: "Luxembourg", sources: "Jooble (clé France)" },
 ] as const;
 export const COUNTRY_LABEL: Record<string, string> = Object.fromEntries(COUNTRIES.map((c) => [c.key, c.label]));
 

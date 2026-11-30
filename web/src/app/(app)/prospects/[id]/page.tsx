@@ -28,7 +28,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
 
   return (
     <>
-      <PageHeader title={c.name} subtitle={<Link href="/prospects" className="hover:text-cta">← Prospects</Link>}>
+      <PageHeader title={c.name} subtitle={<Link href="/prospects" className="hover:text-cta">← Prospects - Recrutement</Link>}>
         <StatusSelect id={c.id} status={c.status} />
         {odooUrl && <OdooButton companyId={c.id} synced={!!c.odoo_synced_at} link={odooLink} />}
       </PageHeader>

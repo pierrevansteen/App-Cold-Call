@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTransition } from "react";
-import { IconBriefcase, IconCalendar, IconChart, IconHome, IconPhone, IconSettings } from "./icons";
+import { IconBriefcase, IconCalendar, IconChart, IconHome, IconMap, IconPhone, IconSettings } from "./icons";
 import { signOut, switchWorkspace } from "@/app/actions";
 import type { Viewer } from "@/lib/types";
 
 const NAV = [
   { href: "/", label: "Accueil", icon: IconHome },
-  { href: "/prospects", label: "Prospects", icon: IconBriefcase },
+  { href: "/prospects", label: "Prospects - Recrutement", short: "Recrut.", icon: IconBriefcase },
+  { href: "/prospects-maps", label: "Prospects - Maps", short: "Maps", icon: IconMap },
   { href: "/agenda", label: "Agenda", icon: IconCalendar },
   { href: "/appels", label: "Appels", icon: IconPhone },
   { href: "/analytics", label: "Analytics", icon: IconChart },
@@ -17,7 +18,8 @@ const NAV = [
 export function Sidebar({ viewer, onboarding }: { viewer: Viewer; onboarding: { done: number; total: number } }) {
   const path = usePathname();
   const [, start] = useTransition();
-  const active = (h: string) => (h === "/" ? path === "/" : path.startsWith(h));
+  // « /prospects » ne doit pas s'allumer sur « /prospects-maps »
+  const active = (h: string) => (h === "/" ? path === "/" : path === h || path.startsWith(`${h}/`));
   const initials = viewer.full_name.split(/\s+/).map((s) => s[0]).slice(0, 2).join("").toUpperCase();
 
   return (
@@ -104,8 +106,11 @@ export function MobileNav() {
         <Link href="/appels/nouveau" className="btn bg-flugia py-1.5 text-xs text-white">Enregistrer</Link>
       </div>
       <nav className="flex justify-around border-t border-line">
-        {items.map(({ href, label, icon: I }) => {
-          const on = href === "/" ? path === "/" : path.startsWith(href.split("/").slice(0, 2).join("/"));
+        {items.map((item) => {
+          const { href, icon: I } = item;
+          const label = "short" in item && item.short ? item.short : item.label;
+          const root = href.split("/").slice(0, 2).join("/");
+          const on = href === "/" ? path === "/" : path === root || path.startsWith(`${root}/`);
           return (
             <Link key={href} href={href} className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${on ? "text-cta" : "text-muted"}`}>
               <I className="h-4 w-4" /> {label}

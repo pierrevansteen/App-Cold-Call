@@ -229,7 +229,6 @@ export const JOOBLE_COUNTRIES = {
   fr: { label: "France", host: "fr.jooble.org" },
   be: { label: "Belgique", host: "be.jooble.org" },
   ch: { label: "Suisse", host: "ch.jooble.org" },
-  lu: { label: "Luxembourg", host: "lu.jooble.org" },
 } as const;
 export type JoobleCountry = keyof typeof JOOBLE_COUNTRIES;
 export type JoobleKeys = Partial<Record<JoobleCountry, string>>;
@@ -237,6 +236,16 @@ export type JoobleUsage = Partial<Record<JoobleCountry, { day: string; count: nu
 export const JOOBLE_DAILY_LIMIT = 100;
 
 export const isJoobleCountry = (c: string): c is JoobleCountry => Object.prototype.hasOwnProperty.call(JOOBLE_COUNTRIES, c);
+
+/** Pays sans site Jooble : interrogés avec la clé d'un autre pays, en forçant la localisation (testé : ~186 offres « commercial » à Luxembourg via fr.jooble.org). */
+export const JOOBLE_VIA: Record<string, { via: JoobleCountry; location: string }> = { lu: { via: "fr", location: "Luxembourg" } };
+
+/** Pour un pays de liste (be, fr, ch, lu…), la clé à utiliser et la localisation à forcer. */
+export function resolveJoobleTarget(country: string, keys: JoobleKeys): { keyCountry: JoobleCountry; apiKey: string; location?: string } | null {
+  if (isJoobleCountry(country)) return keys[country] ? { keyCountry: country, apiKey: keys[country]! } : null;
+  const v = JOOBLE_VIA[country];
+  return v && keys[v.via] ? { keyCountry: v.via, apiKey: keys[v.via]!, location: v.location } : null;
+}
 
 /** Clés stockées dans integrations.access_token (JSON par pays). */
 export function parseJoobleKeys(accessToken: string | null): JoobleKeys {
@@ -286,10 +295,20 @@ export async function joobleRequest(country: JoobleCountry, apiKey: string, body
   return { totalCount: Number(json.totalCount ?? 0), jobs: json.jobs };
 }
 
-/** Offres publiées depuis `days` jours pour ce mot-clé (une seule requête de 50 résultats). */
-export async function searchJooble(apiKey: string, country: JoobleCountry, keyword: string, days: number): Promise<RawOffer[]> {
+/**
+ * Offres publiées depuis `days` jours pour ce mot-clé (une seule requête de 50 résultats).
+ * `country` est le pays de la liste (gardé sur l'offre) ; la clé et la localisation viennent de resolveJoobleTarget.
+ */
+export async function searchJooble(
+  target: { keyCountry: JoobleCountry; apiKey: string; location?: string },
+  country: string,
+  keyword: string,
+  days: number,
+): Promise<RawOffer[]> {
   const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
-  const { jobs } = await joobleRequest(country, apiKey, { keywords: keyword, ResultOnPage: "50", datecreatedfrom: since });
+  const body: Record<string, string> = { keywords: keyword, ResultOnPage: "50", datecreatedfrom: since };
+  if (target.location) body.location = target.location;
+  const { jobs } = await joobleRequest(target.keyCountry, target.apiKey, body);
   const out: RawOffer[] = [];
   for (const j of jobs) {
     const company = j.company?.trim();

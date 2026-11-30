@@ -10,13 +10,12 @@ import {
   JOOBLE_DAILY_LIMIT,
   bumpJoobleUsage,
   getSourceKeys,
-  isJoobleCountry,
   joobleUsedToday,
+  resolveJoobleTarget,
   searchAdzuna,
   searchFranceTravail,
   searchJooble,
   throttle,
-  type JoobleCountry,
   type RawOffer,
 } from "./sources";
 
@@ -60,7 +59,7 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
         if (country === "fr" && keys.franceTravail && /^[\x00-\x7FÀ-ÿ' -]+$/.test(keyword))
           queries.set(`ft|fr|${keyword.toLowerCase()}`, { source: "france_travail", country, keyword });
         if (keys.adzuna && ADZUNA_COUNTRIES.has(country)) queries.set(`az|${country}|${keyword.toLowerCase()}`, { source: "adzuna", country, keyword });
-        if (keys.jooble && isJoobleCountry(country) && keys.jooble.keys[country])
+        if (keys.jooble && resolveJoobleTarget(country, keys.jooble.keys))
           queries.set(`jb|${country}|${keyword.toLowerCase()}`, { source: "jooble", country, keyword });
       }
 
@@ -74,11 +73,11 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
       let found: RawOffer[] = [];
       if (q.source === "france_travail") found = await searchFranceTravail(keys.franceTravail!, q.keyword, days);
       else if (q.source === "jooble") {
-        // Une clé par pays, 100 requêtes / jour / clé (compteur partagé avec les tests de clé)
-        const c = q.country as JoobleCountry;
-        if (failures.has(`jooble|${c}`) || joobleUsedToday(joobleUsage, c) >= JOOBLE_DAILY_LIMIT) continue;
-        joobleUsage = bumpJoobleUsage(joobleUsage, c);
-        found = await searchJooble(keys.jooble!.keys[c]!, c, q.keyword, days);
+        // Une clé par pays (le Luxembourg passe par la clé France), 100 requêtes / jour / clé
+        const t = resolveJoobleTarget(q.country, keys.jooble!.keys)!;
+        if (failures.has(`jooble|${t.keyCountry}`) || joobleUsedToday(joobleUsage, t.keyCountry) >= JOOBLE_DAILY_LIMIT) continue;
+        joobleUsage = bumpJoobleUsage(joobleUsage, t.keyCountry);
+        found = await searchJooble(t, q.country, q.keyword, days);
         await throttle(300);
       } else {
         if (adzunaCalls >= MAX_ADZUNA_CALLS || failures.has("adzuna")) continue;
@@ -89,7 +88,7 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
       for (const o of found) if (titleMatches(o.title, q.keyword)) raw.set(`${o.source}|${o.externalId}`, o);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (/identifiants|quota|clé refusée/i.test(msg)) failures.add(q.source === "jooble" ? `jooble|${q.country}` : q.source);
+      if (/identifiants|quota|clé refusée/i.test(msg)) failures.add(q.source === "jooble" ? `jooble|${keys.jooble && resolveJoobleTarget(q.country, keys.jooble.keys)?.keyCountry}` : q.source);
       if (!report.errors.includes(msg)) report.errors.push(msg);
       if (q.source === "france_travail" && /identifiants/.test(msg)) break;
     }

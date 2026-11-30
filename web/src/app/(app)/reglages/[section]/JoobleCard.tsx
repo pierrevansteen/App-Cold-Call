@@ -6,7 +6,6 @@ const COUNTRIES = [
   { code: "fr", label: "France" },
   { code: "be", label: "Belgique" },
   { code: "ch", label: "Suisse" },
-  { code: "lu", label: "Luxembourg" },
 ] as const;
 const LIMIT = 100;
 
@@ -58,7 +57,7 @@ export function JoobleCard({ status, admin }: { status: Status; admin: boolean }
         <div>
           <div className="font-semibold">Jooble</div>
           <div className="text-xs text-muted">
-            Agrégateur d&apos;offres d&apos;emploi (StepStone, Michael Page, Ouest-France Emploi…) en France, Belgique, Suisse et Luxembourg. Une clé gratuite par pays, 100 recherches par jour et par clé.
+            Agrégateur d&apos;offres d&apos;emploi (StepStone, Michael Page, Ouest-France Emploi…) en France, Belgique et Suisse ; le Luxembourg est couvert par la clé France. Une clé gratuite par pays, 100 recherches par jour et par clé.
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
