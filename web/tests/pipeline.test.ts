@@ -5,6 +5,7 @@ import { AnalysisResult } from "../src/lib/analysis/schema";
 import { computeAnalytics } from "../src/lib/analytics";
 import { EXAMPLE_CALLS } from "../src/lib/demo/examples";
 import { noteBody } from "../src/lib/integrations/hubspot";
+import { noteText, normalizeUrl } from "../src/lib/integrations/odoo";
 
 describe("dérivations", () => {
   it("calcule le temps de parole", () => {
@@ -68,5 +69,17 @@ describe("exemples et analytics", () => {
   });
   it("génère la note HubSpot", () => {
     expect(noteBody(EXAMPLE_CALLS[0].analysis!, "https://x/appels/1")).toContain("Voir l'analyse dans FLUGIA");
+  });
+});
+
+describe("Odoo", () => {
+  it("normalise l'adresse de l'instance", () => {
+    expect(normalizeUrl("flugia.odoo.com/odoo/crm")).toBe("https://flugia.odoo.com");
+    expect(normalizeUrl("https://erp.exemple.be/")).toBe("https://erp.exemple.be");
+  });
+  it("génère une note en texte brut", () => {
+    const t = noteText(EXAMPLE_CALLS[0].analysis!, "https://x/appels/1");
+    expect(t).toContain("Prochaines étapes :");
+    expect(t).not.toContain("<");
   });
 });
