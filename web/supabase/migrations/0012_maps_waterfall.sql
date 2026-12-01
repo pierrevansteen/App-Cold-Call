@@ -1,7 +1,7 @@
 -- Prospects - Maps : cascade OpenStreetMap → site web → Google Places, puis découverte Google
 -- des établissements absents d'OpenStreetMap une fois la zone épuisée.
 
--- Date de la dernière découverte Google d'une liste (une par recherche OpenStreetMap, au plus une fois par mois)
+-- Date de la dernière découverte Google d'une liste (une par recherche OpenStreetMap)
 alter table public.maps_lists add column if not exists last_discovery_at timestamptz;
 
 -- La découverte Google fait désormais partie de la cascade : activée par défaut (toujours dans le quota gratuit)
