@@ -5,7 +5,10 @@ import { isDemo } from "@/lib/supabase/server";
 import { STATUSES } from "@/lib/prospects/taxonomy";
 import { MAPS_CATEGORIES } from "@/lib/prospects/maps/categories";
 import { zoneLabel } from "@/lib/prospects/maps/zones";
-import { MAPS_PAGE_SIZE, listMapsLists, listMapsProspects, type MapsProspect } from "@/lib/prospects/maps/data";
+import { MAPS_PAGE_SIZE, listMapsKanban, listMapsLists, listMapsProspects, type MapsProspect } from "@/lib/prospects/maps/data";
+import { parsePresence } from "@/lib/prospects/data";
+import { Kanban } from "@/components/Kanban";
+import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
 import { relativeDay } from "@/lib/format";
 import { MapsRefreshButton, MapsStatusSelect } from "./MapsClient";
 
@@ -13,7 +16,9 @@ export const dynamic = "force-dynamic";
 // « Mettre à jour maintenant » poursuit la recherche en arrière-plan après la réponse.
 export const maxDuration = 300;
 
-type Search = { liste?: string; statut?: string; ordre?: string; q?: string; page?: string };
+type Search = { liste?: string; statut?: string; ordre?: string; q?: string; page?: string; email?: string; tel?: string; vue?: string };
+
+const KANBAN_PER_COLUMN = 50;
 
 // Origine affichée sous une coordonnée (rien pour OpenStreetMap, la source par défaut)
 const VIA: Record<string, string> = { website: "via site web", google: "via Google" };
@@ -27,10 +32,17 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
   const status = STATUSES.some((s) => s.key === sp.statut) ? sp.statut : undefined;
   const order = sp.ordre === "asc" ? "asc" : "desc";
   const page = Math.max(1, Number(sp.page) || 1);
-  const { rows, count } = lists.length ? await listMapsProspects(v.workspace.id, { listId: list?.id, status, q: sp.q, order, page }) : { rows: [], count: 0 };
+  const email = parsePresence(sp.email);
+  const tel = parsePresence(sp.tel);
+  const view = sp.vue === "kanban" ? "kanban" : "liste";
+  const filters = { listId: list?.id, q: sp.q, order, email, tel } as const;
+  const kanban = lists.length && view === "kanban" ? await listMapsKanban(v.workspace.id, filters, STATUSES.map((s) => s.key), KANBAN_PER_COLUMN) : null;
+  const listed = lists.length && view === "liste" ? await listMapsProspects(v.workspace.id, { ...filters, status, page }) : { rows: [] as MapsProspect[], count: 0 };
+  const rows = kanban?.rows ?? listed.rows;
+  const count = kanban ? Object.values(kanban.counts).reduce((a, b) => a + b, 0) : listed.count;
   const lastRun = lists.map((l) => l.last_run_at).filter(Boolean).sort().at(-1) ?? null;
   const lastError = lists.find((l) => l.active && l.last_error)?.last_error;
-  const filtered = !!(list || status || sp.q);
+  const filtered = !!(list || status || sp.q || email || tel);
   const pages = Math.max(1, Math.ceil(count / MAPS_PAGE_SIZE));
   const href = (p: number) => {
     const q = new URLSearchParams();
@@ -38,6 +50,8 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
     if (list) q.set("liste", list.id);
     if (order === "asc") q.set("ordre", "asc");
     if (sp.q) q.set("q", sp.q);
+    if (email) q.set("email", email);
+    if (tel) q.set("tel", tel);
     if (p > 1) q.set("page", String(p));
     return `/prospects-maps${q.size ? `?${q}` : ""}`;
   };
@@ -80,10 +94,14 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
         <>
           <form className="mb-4 flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1">
             {sp.q && <input type="hidden" name="q" value={sp.q} />}
-            <select name="statut" defaultValue={status ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Statut">
-              <option value="">Tous les statuts</option>
-              {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>
+            {view === "kanban" && <input type="hidden" name="vue" value="kanban" />}
+            <ViewToggle base="/prospects-maps" params={sp} view={view} />
+            {view === "liste" && (
+              <select name="statut" defaultValue={status ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Statut">
+                <option value="">Tous les statuts</option>
+                {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+              </select>
+            )}
             <select name="liste" defaultValue={list?.id ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Liste">
               <option value="">Toutes les listes</option>
               {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{!l.active ? " (en pause)" : l.completed_at ? " (Completed)" : ""}</option>)}
@@ -92,10 +110,21 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
               <option value="desc">Plus récents d&apos;abord</option>
               <option value="asc">Plus anciens d&apos;abord</option>
             </select>
+            <ContactFilters email={email} tel={tel} />
             <button className="btn btn-ghost h-9 shrink-0 py-0">Filtrer</button>
-            {filtered && <Link href="/prospects-maps" className="shrink-0 text-sm text-muted hover:text-cta">Réinitialiser</Link>}
+            {filtered && <Link href={view === "kanban" ? "/prospects-maps?vue=kanban" : "/prospects-maps"} className="shrink-0 text-sm text-muted hover:text-cta">Réinitialiser</Link>}
             <span className="ml-auto shrink-0 pl-2 text-sm text-muted">{count.toLocaleString("fr-FR")} établissement{count > 1 ? "s" : ""}{sp.q ? ` pour « ${sp.q} »` : ""}</span>
           </form>
+
+          {view === "kanban" ? (
+            <Kanban
+              kind="maps"
+              perColumn={KANBAN_PER_COLUMN}
+              counts={kanban?.counts ?? {}}
+              cards={rows.map((p) => ({ id: p.id, status: p.status, node: <MapsCard p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} /> }))}
+            />
+          ) : (
+          <>
 
           <div className="card overflow-x-auto">
             <table className="w-full min-w-[960px] text-sm">
@@ -122,12 +151,14 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
             </table>
           </div>
 
-          {pages > 1 && (
+          {pages > 1 && view === "liste" && (
             <nav className="mt-4 flex items-center justify-center gap-3 text-sm">
               {page > 1 ? <Link href={href(page - 1)} className="btn btn-ghost h-9 py-0">← Précédents</Link> : null}
               <span className="text-muted">Page {page} sur {pages}</span>
               {page < pages ? <Link href={href(page + 1)} className="btn btn-ghost h-9 py-0">Suivants →</Link> : null}
             </nav>
+          )}
+          </>
           )}
           <p className="mt-4 text-center text-xs text-muted">
             Données d&apos;établissements : © les contributeurs d&apos;
@@ -179,5 +210,21 @@ function Contact({ value, href, via, searching }: { value: string | null; href: 
       <a href={href ?? undefined} className="break-all hover:text-cta">{value}</a>
       {via && VIA[via] && <div className="text-xs text-muted">{VIA[via]}</div>}
     </div>
+  );
+}
+
+/** Carte Kanban d'un établissement. */
+function MapsCard({ p, lists }: { p: MapsProspect; lists: string[] }) {
+  const where = [p.postcode, p.city].filter(Boolean).join(" ") || (p.region ? zoneLabel(p.region) : "");
+  return (
+    <>
+      <div className="font-semibold">{p.name}</div>
+      <div className="text-xs text-muted">{[p.category ? MAPS_CATEGORIES[p.category]?.label ?? p.category : null, where].filter(Boolean).join(" · ")}</div>
+      <div className="mt-1.5 space-y-0.5 text-xs">
+        {p.phone ? <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} className="block hover:text-cta" draggable={false}>{p.phone}</a> : <span className="block text-muted">Pas de téléphone</span>}
+        {p.email ? <a href={`mailto:${p.email}`} className="block break-all hover:text-cta" draggable={false}>{p.email}</a> : <span className="block text-muted">Pas d&apos;e-mail</span>}
+      </div>
+      {lists.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{lists.map((n) => <span key={n} className="chip bg-soft text-ink-2">{n}</span>)}</div>}
+    </>
   );
 }

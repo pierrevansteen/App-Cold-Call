@@ -54,6 +54,37 @@ export async function listMapsLists(wsId: string): Promise<MapsListRow[]> {
   return (data ?? []) as MapsListRow[];
 }
 
+export type MapsFilters = { listId?: string; status?: string; q?: string; order?: "asc" | "desc"; email?: "avec" | "sans"; tel?: "avec" | "sans" };
+const COLS = "id,name,category,phone,email,website,address,postcode,city,region,country,status,list_ids,phone_source,email_source,enrich_status,first_seen_at";
+
+/** Requête filtrée commune à la liste et au Kanban (synchrone : la requête ne part qu'à l'await final). */
+function filtered(sb: Awaited<ReturnType<typeof supabaseServer>>, wsId: string, f: MapsFilters, withCount: boolean) {
+  let q = sb.from("maps_prospects").select(COLS, withCount ? { count: "exact" } : undefined).eq("workspace_id", wsId);
+  if (f.listId) q = q.contains("list_ids", [f.listId]);
+  if (f.status) q = q.eq("status", f.status);
+  if (f.email) q = f.email === "avec" ? q.not("email", "is", null) : q.is("email", null);
+  if (f.tel) q = f.tel === "avec" ? q.not("phone", "is", null) : q.is("phone", null);
+  const s = f.q?.trim().replace(/[%,()*\\]/g, " ").trim();
+  if (s) q = q.or(`name.ilike.%${s}%,city.ilike.%${s}%,phone.ilike.%${s}%,email.ilike.%${s}%`);
+  return q;
+}
+
+/** Kanban : pour chaque statut, le nombre d'établissements et les `perColumn` plus récents (mêmes filtres que la liste). */
+export async function listMapsKanban(wsId: string, f: MapsFilters, statuses: string[], perColumn: number): Promise<{ rows: MapsProspect[]; counts: Record<string, number> }> {
+  if (isDemo) return { rows: [], counts: {} };
+  const sb = await supabaseServer();
+  const rows: MapsProspect[] = [];
+  const counts: Record<string, number> = {};
+  await Promise.all(
+    statuses.map(async (st) => {
+      const { data, count } = await filtered(sb, wsId, { ...f, status: st }, true).order("first_seen_at", { ascending: f.order === "asc" }).order("name").limit(perColumn);
+      rows.push(...((data ?? []) as MapsProspect[]));
+      counts[st] = count ?? 0;
+    }),
+  );
+  return { rows, counts };
+}
+
 /** Avancement de chaque liste : établissements trouvés et encore en attente d'enrichissement. */
 export async function mapsListProgress(wsId: string, ids: string[]): Promise<Record<string, { total: number; pending: number; withPhone: number }>> {
   if (isDemo || !ids.length) return {};
@@ -71,18 +102,10 @@ export async function mapsListProgress(wsId: string, ids: string[]): Promise<Rec
 
 export async function listMapsProspects(
   wsId: string,
-  f: { listId?: string; status?: string; q?: string; order?: "asc" | "desc"; page?: number },
+  f: MapsFilters & { page?: number },
 ): Promise<{ rows: MapsProspect[]; count: number }> {
   if (isDemo) return { rows: [], count: 0 };
-  const sb = await supabaseServer();
-  let q = sb
-    .from("maps_prospects")
-    .select("id,name,category,phone,email,website,address,postcode,city,region,country,status,list_ids,phone_source,email_source,enrich_status,first_seen_at", { count: "exact" })
-    .eq("workspace_id", wsId);
-  if (f.listId) q = q.contains("list_ids", [f.listId]);
-  if (f.status) q = q.eq("status", f.status);
-  const s = f.q?.trim().replace(/[%,()*\\]/g, " ").trim();
-  if (s) q = q.or(`name.ilike.%${s}%,city.ilike.%${s}%,phone.ilike.%${s}%,email.ilike.%${s}%`);
+  const q = filtered(await supabaseServer(), wsId, f, true);
   const page = Math.max(1, f.page ?? 1);
   const { data, count } = await q
     .order("first_seen_at", { ascending: f.order === "asc" })

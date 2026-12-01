@@ -5,6 +5,7 @@ import { computeAnalytics, computeGeneral, MIN_EACH_FOR_COMPARE, MIN_FOR_TRENDS,
 import { fmtTime } from "@/lib/analysis/derive";
 import { VERDICT_LABEL, fmtDate, fmtDuration, pct } from "@/lib/format";
 import { SALES_CALL_TYPE, isSalesCall } from "@/lib/types";
+import { ProspectionAnalytics, SectionTabs } from "./ProspectionAnalytics";
 
 const VIEWS = [
   { key: "ensemble", label: "Vue d'ensemble" },
@@ -14,8 +15,16 @@ const VIEWS = [
 ] as const;
 const ALL_TYPES = "tous";
 
-export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ vue?: string; exemples?: string; type?: string }> }) {
-  const { vue = "ensemble", exemples = "1", type = SALES_CALL_TYPE } = await searchParams;
+type Search = { section?: string; vue?: string; exemples?: string; type?: string; periode?: string; source?: string };
+
+/** Analytics en deux parties : Prospection (par défaut) et Appels (analyse des appels réalisés). */
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const sp = await searchParams;
+  return sp.section === "appels" ? <CallsAnalytics sp={sp} /> : <ProspectionAnalytics sp={sp} />;
+}
+
+async function CallsAnalytics({ sp }: { sp: Search }) {
+  const { vue = "ensemble", exemples = "1", type = SALES_CALL_TYPE } = sp;
   const v = (await getViewer())!;
   const [calls, ai] = await Promise.all([listAnalyzedCalls(v.workspace.id), getAiSettings(v.workspace.id)]);
   const withEx = exemples !== "0";
@@ -24,7 +33,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const since = inType.length ? fmtDate(inType.map((c) => c.started_at).sort()[0], { day: "numeric", month: "long" }) : null;
   const hasExamples = inType.some((c) => c.is_example);
   const href = (p: { vue?: string; type?: string; exemples?: string }) => {
-    const q = new URLSearchParams({ type: p.type ?? type, vue: p.vue ?? vue, exemples: p.exemples ?? exemples });
+    const q = new URLSearchParams({ section: "appels", type: p.type ?? type, vue: p.vue ?? vue, exemples: p.exemples ?? exemples });
     return `/analytics?${q}`;
   };
 
@@ -40,6 +49,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <PageHeader title="Analytics" subtitle={since && total ? `${total} appel${total > 1 ? "s" : ""} ${type === ALL_TYPES ? "" : `« ${type} » `}analysé${total > 1 ? "s" : ""} · depuis le ${since}` : "Aucun appel analysé"} />
+      <SectionTabs current="appels" />
 
       <div className="mb-3 flex max-w-full flex-wrap items-center gap-1.5">
         <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-muted">Type d&apos;appel</span>
