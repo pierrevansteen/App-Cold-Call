@@ -1,5 +1,6 @@
 import "server-only";
 import { supabaseAdmin } from "../supabase/server";
+import { notifyWorkspace } from "../notify";
 import { keywordsFor, rolesForTitle, titleMatches } from "./roles";
 import { detectLanguage, industryFromNaf, looksLikeAgency, sizeFromTranche } from "./taxonomy";
 import { classifyCompanies } from "./classify";
@@ -26,7 +27,10 @@ export interface CollectReport {
   newOffers: number;
   newCompanies: number;
   errors: string[];
+  sources?: string[];
 }
+
+const SOURCE_NAME: Record<string, string> = { france_travail: "France Travail", adzuna: "Adzuna", jooble: "Jooble" };
 
 /**
  * Collecte quotidienne d'un espace : interroge les sources pour chaque liste suivie active,
@@ -71,7 +75,10 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
   for (const q of queries.values()) {
     try {
       let found: RawOffer[] = [];
-      if (q.source === "france_travail") found = await searchFranceTravail(keys.franceTravail!, q.keyword, days);
+      if (q.source === "france_travail") {
+        if (failures.has("france_travail")) continue;
+        found = await searchFranceTravail(keys.franceTravail!, q.keyword, days);
+      }
       else if (q.source === "jooble") {
         // Une clé par pays (le Luxembourg passe par la clé France), 100 requêtes / jour / clé
         const t = resolveJoobleTarget(q.country, keys.jooble!.keys)!;
@@ -90,8 +97,16 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
       const msg = e instanceof Error ? e.message : String(e);
       if (/identifiants|quota|clé refusée/i.test(msg)) failures.add(q.source === "jooble" ? `jooble|${keys.jooble && resolveJoobleTarget(q.country, keys.jooble.keys)?.keyCountry}` : q.source);
       if (!report.errors.includes(msg)) report.errors.push(msg);
-      if (q.source === "france_travail" && /identifiants/.test(msg)) break;
+      // Une source en panne n'arrête jamais les autres : on passe simplement à la requête suivante.
     }
+  }
+  report.sources = [...new Set([...queries.values()].map((q) => q.source))];
+  if (report.errors.length) {
+    const ok = report.sources.filter((s) => ![...failures].some((f) => f.startsWith(s)));
+    await notifyWorkspace(
+      workspaceId,
+      `Prospects - Recrutement : ${report.errors.join(" · ")}${ok.length ? ` Les autres sources (${ok.map((s) => SOURCE_NAME[s]).join(", ")}) ont fonctionné.` : ""} Vérifiez Réglages › Intégrations.`,
+    ).catch(() => undefined);
   }
   if (keys.jooble) await saveJoobleUsage(db, workspaceId, joobleUsage);
   report.fetched = raw.size;
@@ -289,7 +304,7 @@ async function finish(
   for (const w of watchlists)
     await db
       .from("prospect_watchlists")
-      .update({ last_run_at: now, last_run_new: kept.filter((k) => k.lists.includes(w.id)).length, last_error: report.errors[0] ?? null })
+      .update({ last_run_at: now, last_run_new: kept.filter((k) => k.lists.includes(w.id)).length, last_error: report.errors.length ? `${report.errors.join(" · ")}${report.fetched ? " — les autres sources ont fonctionné." : ""}` : null })
       .eq("id", w.id);
   return report;
 }

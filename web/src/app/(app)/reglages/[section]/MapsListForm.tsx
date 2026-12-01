@@ -18,7 +18,7 @@ export type MapsListInput = {
 };
 
 /** Création / modification d'une liste Maps : pays → provinces ou régions → communes (option) → catégories. */
-export function MapsListForm({ initial, googleConnected, osmConnected }: { initial?: MapsListInput; googleConnected: boolean; osmConnected: boolean }) {
+export function MapsListForm({ initial, googleConnected }: { initial?: MapsListInput; googleConnected: boolean }) {
   const [state, action, pending] = useActionState(saveMapsList, null);
   const [country, setCountry] = useState<MapsCountry>(initial?.country ?? "be");
   const [regions, setRegions] = useState<string[]>(initial?.regions ?? []);
@@ -35,11 +35,6 @@ export function MapsListForm({ initial, googleConnected, osmConnected }: { initi
         <h3 className="text-lg font-bold">{initial?.id ? "Modifier la liste Maps" : "Nouvelle liste Maps"}</h3>
         <span className="chip bg-soft text-ink-2">Établissements par catégorie et par région</span>
       </div>
-      {!osmConnected && (
-        <p className="rounded-xl bg-warn-bg p-3 text-sm text-warn">
-          Connectez d&apos;abord OpenStreetMap (gratuit, sans clé) dans <Link href="/reglages/integrations" className="underline">Réglages › Intégrations</Link> : c&apos;est la source de la recherche.
-        </p>
-      )}
 
       <label className="block space-y-1.5">
         <span className="label">Nom de la liste</span>
@@ -127,19 +122,19 @@ export function MapsListForm({ initial, googleConnected, osmConnected }: { initi
 
       <fieldset className="space-y-2 rounded-xl bg-softer p-4 text-sm">
         <legend className="sr-only">Coordonnées manquantes</legend>
-        <div className="font-semibold">Coordonnées manquantes</div>
-        <p className="text-xs text-muted">La recherche se fait d&apos;abord dans OpenStreetMap. Si le téléphone ou l&apos;e-mail manque :</p>
+        <div className="font-semibold">Cascade de recherche</div>
+        <p className="text-xs text-muted">OpenStreetMap d&apos;abord (gratuit). Si le téléphone manque :</p>
         <label className="flex items-center gap-2">
           <input type="checkbox" name="enrich_website" defaultChecked={initial?.enrich_website ?? true} />
           1. Lire le site web de l&apos;établissement (gratuit)
         </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" name="enrich_google" defaultChecked={initial?.enrich_google ?? true} />
-          2. Puis Google Places{googleConnected ? " (payant à l'usage)" : " (non connecté : ignoré tant que la clé n'est pas ajoutée)"}
+          2. Puis Google Places{googleConnected ? " (dans le quota gratuit du mois)" : " (non connecté : ignoré tant que la clé n'est pas ajoutée)"}
         </label>
         <label className="flex items-center gap-2">
-          <input type="checkbox" name="google_discovery" defaultChecked={initial?.google_discovery ?? false} />
-          Chercher aussi dans Google les établissements absents d&apos;OpenStreetMap (uniquement si des communes sont indiquées)
+          <input type="checkbox" name="google_discovery" defaultChecked={initial?.google_discovery ?? true} />
+          3. Zone épuisée : chercher dans Google Places les établissements absents d&apos;OpenStreetMap (dans le quota gratuit)
         </label>
       </fieldset>
 

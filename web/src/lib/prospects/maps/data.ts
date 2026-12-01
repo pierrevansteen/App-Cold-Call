@@ -1,6 +1,7 @@
 import "server-only";
 import { isDemo, supabaseAdmin, supabaseServer } from "../../supabase/server";
 import type { MapsCountry } from "./zones";
+import { GOOGLE_MONTHLY_LIMIT } from "./engine";
 
 export interface MapsListRow {
   id: string;
@@ -19,6 +20,9 @@ export interface MapsListRow {
   last_run_total: number | null;
   last_error: string | null;
   created_at: string;
+  priority: number;
+  completed_at: string | null;
+  last_discovery_at: string | null;
 }
 
 export interface MapsProspect {
@@ -46,8 +50,23 @@ export const MAPS_PAGE_SIZE = 100;
 export async function listMapsLists(wsId: string): Promise<MapsListRow[]> {
   if (isDemo) return [];
   const sb = await supabaseServer();
-  const { data } = await sb.from("maps_lists").select("*").eq("workspace_id", wsId).order("created_at");
+  const { data } = await sb.from("maps_lists").select("*").eq("workspace_id", wsId).order("priority").order("created_at");
   return (data ?? []) as MapsListRow[];
+}
+
+/** Avancement de chaque liste : établissements trouvés et encore en attente d'enrichissement. */
+export async function mapsListProgress(wsId: string, ids: string[]): Promise<Record<string, { total: number; pending: number; withPhone: number }>> {
+  if (isDemo || !ids.length) return {};
+  const sb = await supabaseServer();
+  const out: Record<string, { total: number; pending: number; withPhone: number }> = {};
+  await Promise.all(
+    ids.map(async (id) => {
+      const base = () => sb.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", wsId).contains("list_ids", [id]);
+      const [t, p, ph] = await Promise.all([base(), base().eq("enrich_status", "pending"), base().not("phone", "is", null)]);
+      out[id] = { total: t.count ?? 0, pending: p.count ?? 0, withPhone: ph.count ?? 0 };
+    }),
+  );
+  return out;
 }
 
 export async function listMapsProspects(
@@ -72,17 +91,24 @@ export async function listMapsProspects(
   return { rows: (data ?? []) as MapsProspect[], count: count ?? 0 };
 }
 
-/** État des sources Maps pour les réglages (jamais la clé Google). */
-export async function getMapsSourceStatus(wsId: string): Promise<{
-  osm: { endpoint: string | null; lastTest: { at: string; restaurants: number; ms: number } | null } | null;
-  google: boolean;
-}> {
-  if (isDemo) return { osm: null, google: false };
+export interface MapsSourceStatus {
+  osm: { endpoint: string | null; lastTest: { at: string; restaurants: number; ms: number } | null; lastError: string | null; lastErrorAt: string | null; lastOkAt: string | null };
+  google: { connected: boolean; used: number; limit: number; lastError: string | null; lastErrorAt: string | null } | null;
+}
+
+/** État des sources Maps pour les réglages (jamais la clé Google). OpenStreetMap est toujours actif. */
+export async function getMapsSourceStatus(wsId: string): Promise<MapsSourceStatus> {
+  const emptyOsm = { endpoint: null, lastTest: null, lastError: null, lastErrorAt: null, lastOkAt: null };
+  if (isDemo) return { osm: emptyOsm, google: null };
   const { data } = await supabaseAdmin().from("integrations").select("provider,config").eq("workspace_id", wsId).in("provider", ["osm", "google_places"]);
-  const osm = data?.find((r) => r.provider === "osm");
-  const cfg = (osm?.config ?? {}) as { endpoint?: string | null; lastTest?: { at: string; restaurants: number; ms: number } };
+  type Cfg = { endpoint?: string | null; lastTest?: MapsSourceStatus["osm"]["lastTest"]; last_error?: string | null; last_error_at?: string; last_ok_at?: string; usage?: { month?: string; calls?: number } };
+  const osm = (data?.find((r) => r.provider === "osm")?.config ?? null) as Cfg | null;
+  const g = data?.find((r) => r.provider === "google_places");
+  const gc = (g?.config ?? {}) as Cfg;
   return {
-    osm: osm ? { endpoint: cfg.endpoint ?? null, lastTest: cfg.lastTest ?? null } : null,
-    google: !!data?.some((r) => r.provider === "google_places"),
+    osm: { endpoint: osm?.endpoint ?? null, lastTest: osm?.lastTest ?? null, lastError: osm?.last_error ?? null, lastErrorAt: osm?.last_error_at ?? null, lastOkAt: osm?.last_ok_at ?? null },
+    google: g
+      ? { connected: true, used: gc.usage?.month === new Date().toISOString().slice(0, 7) ? (gc.usage.calls ?? 0) : 0, limit: GOOGLE_MONTHLY_LIMIT, lastError: gc.last_error ?? null, lastErrorAt: gc.last_error_at ?? null }
+      : null,
   };
 }

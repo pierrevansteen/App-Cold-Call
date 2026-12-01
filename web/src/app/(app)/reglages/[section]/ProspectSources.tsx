@@ -84,7 +84,7 @@ function SourceCard({ provider, connected, admin }: { provider: Provider; connec
   );
 }
 
-export function ProspectSources({ connected, admin, jooble, osm }: { connected: string[]; admin: boolean; jooble: { country: string; used: number }[]; osm: React.ComponentProps<typeof OsmCard>["status"] }) {
+export function ProspectSources({ connected, admin, jooble, maps }: { connected: string[]; admin: boolean; jooble: { country: string; used: number }[]; maps: import("@/lib/prospects/maps/data").MapsSourceStatus }) {
   return (
     <div className="space-y-3">
       {(Object.keys(META) as Provider[]).map((p) => (
@@ -94,8 +94,8 @@ export function ProspectSources({ connected, admin, jooble, osm }: { connected: 
         </div>
       ))}
       <div className="px-1 pt-3 text-xs font-semibold uppercase tracking-wide text-muted">Listes Maps</div>
-      <OsmCard status={osm} admin={admin} />
-      <GooglePlacesCard connected={connected.includes("google_places")} admin={admin} />
+      <OsmCard status={maps.osm} admin={admin} />
+      <GooglePlacesCard status={maps.google} admin={admin} />
     </div>
   );
 }

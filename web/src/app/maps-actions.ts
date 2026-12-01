@@ -8,7 +8,7 @@ import { isDemo, supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
 import { STATUSES } from "@/lib/prospects/taxonomy";
 import { MAPS_CATEGORIES } from "@/lib/prospects/maps/categories";
 import { isMapsCountry, zoneCodes } from "@/lib/prospects/maps/zones";
-import { enrichPending, runMapsList, type MapsList } from "@/lib/prospects/maps/engine";
+import { autoSourceWorkspace, runMapsList, type MapsList } from "@/lib/prospects/maps/engine";
 import { testOsmConnection } from "@/lib/prospects/maps/osm";
 import { testGoogleKey } from "@/lib/prospects/maps/google";
 
@@ -26,17 +26,23 @@ const refreshPaths = () => {
   revalidatePath("/reglages/listes");
 };
 
-/** Recherche puis enrichissement d'une liste, en arrière-plan (la page n'attend pas). */
-function runInBackground(list: MapsList, googleBudget = 100) {
+/**
+ * En arrière-plan : recherche immédiate des listes demandées, puis sourcing automatique de l'espace
+ * par ordre de priorité (sites web, Google dans le quota, découverte) dans le temps restant.
+ */
+function runInBackground(workspaceId: string, lists: MapsList[]) {
   after(async () => {
     const started = Date.now();
-    try {
-      await runMapsList(list);
-    } catch (e) {
-      await supabaseAdmin().from("maps_lists").update({ last_error: msg(e), last_run_at: new Date().toISOString() }).eq("id", list.id);
-      return;
+    for (const l of lists) {
+      if (Date.now() - started > 150_000) break;
+      try {
+        await runMapsList(l);
+        await supabaseAdmin().from("maps_lists").update({ completed_at: null }).eq("id", l.id);
+      } catch (e) {
+        await supabaseAdmin().from("maps_lists").update({ last_error: msg(e), last_run_at: new Date().toISOString() }).eq("id", l.id);
+      }
     }
-    await enrichPending(list.workspace_id, { deadline: started + 270_000, googleBudget }).catch((e) => console.error("enrichPending", e));
+    await autoSourceWorkspace(workspaceId, { deadline: started + 285_000 }).catch((e) => console.error("autoSourceWorkspace", e));
   });
 }
 
@@ -79,16 +85,21 @@ export async function saveMapsList(_prev: Result, form: FormData): Promise<Resul
   if ("error" in p) return { error: p.error };
   const id = String(form.get("id") ?? "");
   const sb = await supabaseServer();
+  // Nouvelle liste : en dernière position (la priorité se change dans Réglages › Listes)
+  const { data: last } = id ? { data: null } : await sb.from("maps_lists").select("priority").eq("workspace_id", v.workspace.id).order("priority", { ascending: false }).limit(1).maybeSingle();
   const { data, error } = id
-    ? await sb.from("maps_lists").update(p.row).eq("id", id).eq("workspace_id", v.workspace.id).select("*").single()
-    : await sb.from("maps_lists").insert({ ...p.row, workspace_id: v.workspace.id, created_by: v.user_id }).select("*").single();
+    ? await sb.from("maps_lists").update({ ...p.row, completed_at: null }).eq("id", id).eq("workspace_id", v.workspace.id).select("*").single()
+    : await sb.from("maps_lists").insert({ ...p.row, workspace_id: v.workspace.id, created_by: v.user_id, priority: (last?.priority ?? 0) + 1 }).select("*").single();
   if (error || !data) return { error: error?.message ?? "Liste introuvable." };
-  if (data.active) runInBackground(data as MapsList);
+  if (data.active) runInBackground(v.workspace.id, [data as MapsList]);
   refreshPaths();
   redirect("/reglages/listes?maps=ok");
 }
 
-/** « Actualiser » une liste (ou toutes les listes actives de l'espace). */
+/**
+ * « Actualiser » une liste : nouvelle recherche OpenStreetMap de cette liste, puis sourcing automatique.
+ * « Mettre à jour maintenant » (sans liste) : lance tout de suite le sourcing automatique, par ordre de priorité.
+ */
 export async function refreshMapsLists(listId?: string): Promise<Result> {
   const v = await viewer();
   if (isDemo) return { error: "Indisponible en mode démo." };
@@ -96,19 +107,23 @@ export async function refreshMapsLists(listId?: string): Promise<Result> {
   if (listId) q = q.eq("id", listId);
   const { data: lists } = await q;
   if (!lists?.length) return { error: "Aucune liste Maps active." };
-  after(async () => {
-    const started = Date.now();
-    for (const l of lists as MapsList[]) {
-      if (Date.now() - started > 180_000) break;
-      try {
-        await runMapsList(l);
-      } catch (e) {
-        await supabaseAdmin().from("maps_lists").update({ last_error: msg(e), last_run_at: new Date().toISOString() }).eq("id", l.id);
-      }
-    }
-    await enrichPending(v.workspace.id, { deadline: started + 270_000, googleBudget: 100 }).catch((e) => console.error("enrichPending", e));
-  });
+  runInBackground(v.workspace.id, listId ? (lists as MapsList[]) : []);
   return { ok: true };
+}
+
+/** Monte ou descend une liste dans l'ordre de priorité du sourcing automatique. */
+export async function moveMapsList(id: string, direction: "up" | "down") {
+  const v = await viewer();
+  const sb = await supabaseServer();
+  const { data } = await sb.from("maps_lists").select("id,priority").eq("workspace_id", v.workspace.id).order("priority").order("created_at");
+  const ids = (data ?? []).map((l) => l.id as string);
+  const i = ids.indexOf(id);
+  const j = direction === "up" ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  // Renumérotation 1, 2, 3… : l'ordre reste propre même après suppressions
+  await Promise.all(ids.map((lid, n) => sb.from("maps_lists").update({ priority: n + 1 }).eq("id", lid).eq("workspace_id", v.workspace.id)));
+  refreshPaths();
 }
 
 export async function setMapsListActive(id: string, active: boolean) {
@@ -166,10 +181,10 @@ export async function connectOsm(_prev: Result, form: FormData): Promise<Result>
         access_token: null,
         account_label: "OpenStreetMap",
         connected_by: v.user_id,
-        config: { endpoint, lastTest: { at: new Date().toISOString(), ...test } },
+        config: { endpoint, lastTest: { at: new Date().toISOString(), ...test }, last_error: null, last_ok_at: new Date().toISOString() },
       });
     revalidatePath("/reglages/integrations");
-    return { ok: true, message: `Connecté · ${test.restaurants.toLocaleString("fr-FR")} restaurants trouvés dans la ${test.sampleZone} en ${(test.ms / 1000).toFixed(1)} s.` };
+    return { ok: true, message: `OpenStreetMap répond · ${test.restaurants.toLocaleString("fr-FR")} restaurants trouvés dans la ${test.sampleZone} en ${(test.ms / 1000).toFixed(1)} s.` };
   } catch (e) {
     return { error: msg(e) };
   }
