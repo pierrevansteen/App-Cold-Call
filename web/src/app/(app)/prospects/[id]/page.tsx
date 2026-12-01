@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { MessageComposer } from "@/components/MessageComposer";
+import { bestContact } from "@/lib/prospects/best-contact";
 import { NotesPanel } from "@/components/ProspectStatus";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/PageHeader";
@@ -20,6 +22,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
   const p = await getProspect(id);
   if (!p || p.company.workspace_id !== v.workspace.id) notFound();
   const { company: c, offers, contacts, activities } = p;
+  const best = bestContact(contacts, c.country);
   const [keys, members, odooUrl] = await Promise.all([getSourceKeys(v.workspace.id), listMembers(v.workspace.id), odooBaseUrl(v.workspace.id)]);
   const lushaOn = !!keys.lusha;
   const who = Object.fromEntries(members.map((m) => [m.user_id, m.full_name || m.email]));
@@ -31,6 +34,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
     <>
       <PageHeader title={c.name} subtitle={<Link href="/prospects" className="hover:text-cta">← Prospects - Recrutement</Link>}>
         <StatusSelect id={c.id} status={c.status} />
+        <MessageComposer source="recrutement" prospectId={c.id} contactId={best?.id} prospectName={best ? `${best.name} (${c.name})` : c.name} phone={best?.phone} email={best?.email} country={c.country} whatsapp={v.whatsapp} />
         {odooUrl && <OdooButton companyId={c.id} synced={!!c.odoo_synced_at} link={odooLink} />}
       </PageHeader>
 

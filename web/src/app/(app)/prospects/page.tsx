@@ -6,6 +6,7 @@ import { listOfferRows, listWatchlists, parsePresence, parsePhoneFilter, type Of
 import { Kanban } from "@/components/Kanban";
 import { ContactActions, PhoneKindChip } from "@/components/ContactActions";
 import { MessageComposer } from "@/components/MessageComposer";
+import { bestContact } from "@/lib/prospects/best-contact";
 import { phoneKind } from "@/lib/phone";
 import { NotesButton } from "@/components/ProspectStatus";
 import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
@@ -101,7 +102,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
           </div>
 
           {view === "kanban" ? (
-            <RecruitmentKanban rows={rows} listName={listName} />
+            <RecruitmentKanban rows={rows} listName={listName} whatsapp={v.whatsapp} />
           ) : (
 
           <div className="card overflow-hidden">
@@ -184,6 +185,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
                     <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
                       {!isDemo && <StatusSelect companyId={c.id} status={c.status} />}
                       {!isDemo && <NotesButton source="recrutement" id={c.id} name={c.name} className="btn btn-ghost" />}
+                      {!isDemo && <CompanyComposer companyId={c.id} name={c.name} contacts={contacts} country={c.country ?? o.country} whatsapp={v.whatsapp} />}
                       <Link href={`/prospects/${c.id}`} className="btn btn-ghost">Fiche entreprise et historique</Link>
                     </div>
                   </div>
@@ -199,7 +201,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
 }
 
 /** Kanban Recrutement : une carte par entreprise (le statut est porté par l'entreprise), avec ses offres et ses contacts. */
-function RecruitmentKanban({ rows, listName }: { rows: OfferRow[]; listName: Record<string, string> }) {
+function RecruitmentKanban({ rows, listName, whatsapp }: { rows: OfferRow[]; listName: Record<string, string>; whatsapp: string | null }) {
   const byCompany = new Map<string, OfferRow[]>();
   for (const r of rows) byCompany.set(r.company.id, [...(byCompany.get(r.company.id) ?? []), r]);
   const counts: Record<string, number> = {};
@@ -224,6 +226,7 @@ function RecruitmentKanban({ rows, listName }: { rows: OfferRow[]; listName: Rec
           <div className="mt-1.5 text-xs text-muted">
             {contacts.length ? `${contacts.length} contact${contacts.length > 1 ? "s" : ""} · ${emails} e-mail${emails > 1 ? "s" : ""} · ${phones} tél.` : "Contact à trouver"}
           </div>
+          <div className="mt-1.5"><CompanyComposer companyId={c.id} name={c.name} contacts={contacts} country={c.country ?? offers[0].offer.country} whatsapp={whatsapp} compact /></div>
         </>
       ),
     };
@@ -265,4 +268,10 @@ function ContactRow({ c, companyId, country, whatsapp }: { c: ProspectContact; c
 /** Numéro à utiliser pour les boutons : le mobile s'il y en a un (WhatsApp), sinon le fixe. */
 function pickPhone(c: ProspectContact, country: string | null) {
   return [c.mobile, c.phone].find((n) => phoneKind(n, country) === "mobile") ?? c.mobile ?? c.phone;
+}
+
+/** « Rédiger avec l'IA » au niveau de l'entreprise : avec le meilleur contact connu, ou sans contact (message à l'entreprise). */
+function CompanyComposer({ companyId, name, contacts, country, whatsapp, compact }: { companyId: string; name: string; contacts: ProspectContact[]; country: string | null; whatsapp: string | null; compact?: boolean }) {
+  const b = bestContact(contacts, country);
+  return <MessageComposer source="recrutement" prospectId={companyId} contactId={b?.id} prospectName={b ? `${b.name} (${name})` : name} phone={b?.phone} email={b?.email} country={country} whatsapp={whatsapp} compact={compact} />;
 }
