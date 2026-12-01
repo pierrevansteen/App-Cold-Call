@@ -14,12 +14,15 @@ export interface CompanyGuess {
  * Complète secteur, taille et « cabinet de recrutement ? » pour les entreprises sans données officielles
  * (offres Adzuna), à partir du nom et d'un extrait d'offre. La taille n'est donnée que si l'IA la connaît.
  */
-export async function classifyCompanies(items: { key: string; name: string; sample: string }[]): Promise<Record<string, CompanyGuess>> {
+/** Classe les entreprises par lots de 40, 4 lots à la fois ; s'arrête de lancer des lots après `deadline`. */
+export async function classifyCompanies(items: { key: string; name: string; sample: string }[], opts: { deadline?: number } = {}): Promise<Record<string, CompanyGuess>> {
   if (!items.length || !process.env.ANTHROPIC_API_KEY) return {};
   const client = new Anthropic();
   const out: Record<string, CompanyGuess> = {};
-  for (let i = 0; i < items.length; i += 40) {
-    const batch = items.slice(i, i + 40);
+  const batches: (typeof items)[] = [];
+  for (let i = 0; i < items.length; i += 40) batches.push(items.slice(i, i + 40));
+  const one = async (batch: typeof items) => {
+    if (opts.deadline && Date.now() > opts.deadline) return;
     try {
       const msg = await client.messages.create({
         model: MODEL,
@@ -70,6 +73,7 @@ N'invente rien : en cas de doute, secteur le plus probable d'après l'offre, tai
     } catch (e) {
       console.error("classifyCompanies", e);
     }
-  }
+  };
+  for (let i = 0; i < batches.length; i += 4) await Promise.all(batches.slice(i, i + 4).map(one));
   return out;
 }

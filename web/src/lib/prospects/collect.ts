@@ -32,12 +32,21 @@ export interface CollectReport {
 
 const SOURCE_NAME: Record<string, string> = { france_travail: "France Travail", adzuna: "Adzuna", jooble: "Jooble" };
 
+/** Temps maximal passé à interroger les sources, pour laisser le temps d'enregistrer avant la limite Vercel de 5 min. */
+const QUERY_PHASE_MS = 150_000;
+
 /**
- * Collecte quotidienne d'un espace : interroge les sources pour chaque liste suivie active,
+ * Collecte d'un espace (tâche de nuit et « Mettre à jour maintenant ») : interroge les sources pour chaque liste suivie active,
  * garde les offres dont l'intitulé correspond à un profil FLUGIA et qui passent les filtres,
  * crée les entreprises (dédoublonnées) et les offres, et note le contact recruteur s'il est publié.
+ *
+ * Bornée dans le temps : les sources sont interrogées en parallèle (chacune à son rythme et dans son quota)
+ * pendant QUERY_PHASE_MS au plus. Les requêtes non faites reprennent à la collecte suivante, là où elles s'étaient arrêtées
+ * (curseur par source dans integrations.config.cursor). Une source en panne n'arrête jamais les autres.
  */
-export async function collectWorkspace(workspaceId: string, opts: { days?: number } = {}): Promise<CollectReport> {
+export async function collectWorkspace(workspaceId: string, opts: { days?: number; deadline?: number } = {}): Promise<CollectReport> {
+  const started = Date.now();
+  const deadline = opts.deadline ?? started + 270_000;
   const db = supabaseAdmin();
   const report: CollectReport = { fetched: 0, newOffers: 0, newCompanies: 0, errors: [] };
   const { data: wls } = await db.from("prospect_watchlists").select("*").eq("workspace_id", workspaceId).eq("active", true);
@@ -52,55 +61,80 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
     return report;
   }
 
-  // Première collecte d'une liste : on remonte 7 jours ; ensuite, 2 jours (marge si une exécution a sauté).
-  const days = opts.days ?? (watchlists.some((w) => !w.last_run_at) ? 7 : 2);
+  // Les mots-clés sont interrogés à tour de rôle sur plusieurs collectes : on remonte toujours 7 jours
+  // (les offres déjà connues sont ignorées), pour qu'aucune offre ne passe entre deux passages.
+  const days = opts.days ?? 7;
 
-  // 1. Requêtes uniques (source × pays × mot-clé)
-  const queries = new Map<string, { source: RawOffer["source"]; country: string; keyword: string }>();
+  // 1. Requêtes uniques (source × pays × mot-clé), regroupées par source
+  const lanes: Record<RawOffer["source"], { country: string; keyword: string }[]> = { france_travail: [], adzuna: [], jooble: [] };
+  const seen = new Set<string>();
+  const add = (source: RawOffer["source"], country: string, keyword: string) => {
+    const k = `${source}|${country}|${keyword.toLowerCase()}`;
+    if (!seen.has(k)) {
+      seen.add(k);
+      lanes[source].push({ country, keyword });
+    }
+  };
   for (const w of watchlists)
     for (const country of w.countries)
       for (const keyword of keywordsFor(w.roles, w.keywords, country)) {
-        if (country === "fr" && keys.franceTravail && /^[\x00-\x7FÀ-ÿ' -]+$/.test(keyword))
-          queries.set(`ft|fr|${keyword.toLowerCase()}`, { source: "france_travail", country, keyword });
-        if (keys.adzuna && ADZUNA_COUNTRIES.has(country)) queries.set(`az|${country}|${keyword.toLowerCase()}`, { source: "adzuna", country, keyword });
-        if (keys.jooble && resolveJoobleTarget(country, keys.jooble.keys))
-          queries.set(`jb|${country}|${keyword.toLowerCase()}`, { source: "jooble", country, keyword });
+        if (country === "fr" && keys.franceTravail && /^[\x00-\x7FÀ-ÿ' -]+$/.test(keyword)) add("france_travail", country, keyword);
+        if (keys.adzuna && ADZUNA_COUNTRIES.has(country)) add("adzuna", country, keyword);
+        if (keys.jooble && resolveJoobleTarget(country, keys.jooble.keys)) add("jooble", country, keyword);
       }
 
-  // 2. Interrogation des sources
+  // 2. Interrogation des sources : une « voie » par source, en parallèle ; chacune reprend à son curseur
   const raw = new Map<string, RawOffer>();
-  let adzunaCalls = 0;
   let joobleUsage = keys.jooble?.usage ?? {};
   const failures = new Set<string>();
-  for (const q of queries.values()) {
-    try {
-      let found: RawOffer[] = [];
-      if (q.source === "france_travail") {
-        if (failures.has("france_travail")) continue;
-        found = await searchFranceTravail(keys.franceTravail!, q.keyword, days);
+  const cursors = await loadCursors(db, workspaceId);
+  const queryEnd = Math.min(started + QUERY_PHASE_MS, deadline - 90_000);
+  const noteError = (source: string, e: unknown, keyCountry?: string) => {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/identifiants|quota|clé refusée/i.test(msg)) failures.add(source === "jooble" ? `jooble|${keyCountry}` : source);
+    if (!report.errors.includes(msg)) report.errors.push(msg);
+  };
+
+  const runLane = async (source: RawOffer["source"]) => {
+    const list = lanes[source];
+    if (!list.length) return;
+    let i = (cursors[source] ?? 0) % list.length;
+    let calls = 0;
+    for (let done = 0; done < list.length && Date.now() < queryEnd; done++, i = (i + 1) % list.length) {
+      const q = list[i];
+      try {
+        let found: RawOffer[] = [];
+        if (source === "france_travail") {
+          if (failures.has("france_travail")) break;
+          found = await searchFranceTravail(keys.franceTravail!, q.keyword, days);
+        } else if (source === "jooble") {
+          // Une clé par pays (le Luxembourg passe par la clé France), 100 requêtes / jour / clé
+          const t = resolveJoobleTarget(q.country, keys.jooble!.keys)!;
+          if (failures.has(`jooble|${t.keyCountry}`) || joobleUsedToday(joobleUsage, t.keyCountry) >= JOOBLE_DAILY_LIMIT) continue;
+          joobleUsage = bumpJoobleUsage(joobleUsage, t.keyCountry);
+          try {
+            found = await searchJooble(t, q.country, q.keyword, days);
+          } catch (e) {
+            noteError(source, e, t.keyCountry);
+          }
+          await throttle(300);
+        } else {
+          if (calls >= MAX_ADZUNA_CALLS || failures.has("adzuna")) break;
+          calls++;
+          found = await searchAdzuna(keys.adzuna!, q.country, q.keyword, days);
+          await throttle(2600); // 25 appels / minute maximum
+        }
+        for (const o of found) if (titleMatches(o.title, q.keyword)) raw.set(`${o.source}|${o.externalId}`, o);
+      } catch (e) {
+        noteError(source, e);
       }
-      else if (q.source === "jooble") {
-        // Une clé par pays (le Luxembourg passe par la clé France), 100 requêtes / jour / clé
-        const t = resolveJoobleTarget(q.country, keys.jooble!.keys)!;
-        if (failures.has(`jooble|${t.keyCountry}`) || joobleUsedToday(joobleUsage, t.keyCountry) >= JOOBLE_DAILY_LIMIT) continue;
-        joobleUsage = bumpJoobleUsage(joobleUsage, t.keyCountry);
-        found = await searchJooble(t, q.country, q.keyword, days);
-        await throttle(300);
-      } else {
-        if (adzunaCalls >= MAX_ADZUNA_CALLS || failures.has("adzuna")) continue;
-        adzunaCalls++;
-        found = await searchAdzuna(keys.adzuna!, q.country, q.keyword, days);
-        await throttle(2600);
-      }
-      for (const o of found) if (titleMatches(o.title, q.keyword)) raw.set(`${o.source}|${o.externalId}`, o);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (/identifiants|quota|clé refusée/i.test(msg)) failures.add(q.source === "jooble" ? `jooble|${keys.jooble && resolveJoobleTarget(q.country, keys.jooble.keys)?.keyCountry}` : q.source);
-      if (!report.errors.includes(msg)) report.errors.push(msg);
-      // Une source en panne n'arrête jamais les autres : on passe simplement à la requête suivante.
     }
-  }
-  report.sources = [...new Set([...queries.values()].map((q) => q.source))];
+    cursors[source] = i; // la prochaine collecte reprend ici
+  };
+  await Promise.all((Object.keys(lanes) as RawOffer["source"][]).map((s) => runLane(s).catch((e) => noteError(s, e))));
+  await saveCursors(db, workspaceId, cursors);
+
+  report.sources = (Object.keys(lanes) as RawOffer["source"][]).filter((s) => lanes[s].length);
   if (report.errors.length) {
     const ok = report.sources.filter((s) => ![...failures].some((f) => f.startsWith(s)));
     await notifyWorkspace(
@@ -162,7 +196,8 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
     }
   }
   const unknown = [...companies.values()].filter((c) => !c.id && (!c.industry || !c.size));
-  const guesses = await classifyCompanies(unknown.map((c) => ({ key: c.key, name: c.name, sample: c.sample })));
+  // Classement IA borné dans le temps : ce qui n'est pas classé garde « secteur / taille inconnus »
+  const guesses = Date.now() < deadline - 60_000 ? await classifyCompanies(unknown.map((c) => ({ key: c.key, name: c.name, sample: c.sample })), { deadline: deadline - 60_000 }) : {};
   for (const c of unknown) {
     const g = guesses[c.key];
     if (!g) continue;
@@ -256,11 +291,13 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
   }
 
   // 6 bis. Approche commerciale suggérée pour les nouvelles offres (les plus récentes d'abord, plafonnée pour tenir le temps d'exécution)
-  try {
-    await fillApproaches(newIds.slice(0, 90));
-  } catch (e) {
-    console.error("fillApproaches", e);
-  }
+  // (l'approche reste disponible à la demande sur chaque offre si le temps manque ici)
+  if (Date.now() < deadline - 45_000)
+    try {
+      await fillApproaches(newIds.slice(0, 40));
+    } catch (e) {
+      console.error("fillApproaches", e);
+    }
 
   // 7. Contact recruteur publié dans l'offre (France Travail)
   const contacts = rows.filter((r) => r.contact_name && (r.contact_email || r.contact_phone));
@@ -281,6 +318,20 @@ export async function collectWorkspace(workspaceId: string, opts: { days?: numbe
     );
 
   return finish(db, watchlists, report, kept);
+}
+
+/** Curseurs de reprise par source (integrations.config.cursor) : où la collecte précédente s'est arrêtée. */
+async function loadCursors(db: ReturnType<typeof supabaseAdmin>, workspaceId: string): Promise<Partial<Record<RawOffer["source"], number>>> {
+  const { data } = await db.from("integrations").select("provider,config").eq("workspace_id", workspaceId).in("provider", ["france_travail", "adzuna", "jooble"]);
+  return Object.fromEntries((data ?? []).map((r) => [r.provider, Number((r.config as { cursor?: number } | null)?.cursor ?? 0)]));
+}
+async function saveCursors(db: ReturnType<typeof supabaseAdmin>, workspaceId: string, cursors: Partial<Record<RawOffer["source"], number>>) {
+  const { data } = await db.from("integrations").select("provider,config").eq("workspace_id", workspaceId).in("provider", ["france_travail", "adzuna", "jooble"]);
+  for (const r of data ?? []) {
+    const c = cursors[r.provider as RawOffer["source"]];
+    if (c === undefined) continue;
+    await db.from("integrations").update({ config: { ...((r.config as Record<string, unknown>) ?? {}), cursor: c } }).eq("workspace_id", workspaceId).eq("provider", r.provider);
+  }
 }
 
 /** Enregistre le compteur quotidien Jooble (integrations.config.usage) sans toucher aux clés. */
@@ -313,9 +364,13 @@ async function finish(
 export async function collectAll() {
   const { data } = await supabaseAdmin().from("prospect_watchlists").select("workspace_id").eq("active", true);
   const out: Record<string, CollectReport> = {};
-  for (const ws of new Set((data ?? []).map((r) => r.workspace_id as string))) {
+  const workspaces = [...new Set((data ?? []).map((r) => r.workspace_id as string))];
+  const end = Date.now() + 280_000; // limite Vercel : 300 s pour toute la tâche
+  for (const [i, ws] of workspaces.entries()) {
+    const share = (end - Date.now()) / (workspaces.length - i); // temps restant partagé entre les espaces
+    if (share < 120_000) break; // le reste passera à la prochaine collecte
     try {
-      out[ws] = await collectWorkspace(ws);
+      out[ws] = await collectWorkspace(ws, { deadline: Date.now() + share });
     } catch (e) {
       out[ws] = { fetched: 0, newOffers: 0, newCompanies: 0, errors: [e instanceof Error ? e.message : String(e)] };
     }
