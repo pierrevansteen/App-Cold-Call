@@ -2,42 +2,65 @@ import Link from "next/link";
 import { relativeDay } from "@/lib/format";
 import { MAPS_CATEGORIES } from "@/lib/prospects/maps/categories";
 import { MAPS_COUNTRIES, zoneLabel } from "@/lib/prospects/maps/zones";
-import { getMapsSourceStatus, type MapsListRow } from "@/lib/prospects/maps/data";
+import { getMapsSourceStatus, mapsListProgress, type MapsListRow } from "@/lib/prospects/maps/data";
 import { MapsRefreshButton } from "../../prospects-maps/MapsClient";
 import { MapsListForm } from "./MapsListForm";
-import { MapsListActions } from "./MapsListActions";
+import { MapsListActions, MapsPriorityButtons } from "./MapsListActions";
 
 /** Listes « Maps » (Réglages › Listes de prospection), sous les listes Recrutement. */
 export async function MapsLists({ wsId, lists, sp }: { wsId: string; lists: MapsListRow[]; sp: { edit_maps?: string; nouvelle?: string; maps?: string } }) {
   const editing = sp.edit_maps ? lists.find((l) => l.id === sp.edit_maps) : undefined;
   const showForm = !!editing || sp.nouvelle === "maps";
-  const sources = showForm ? await getMapsSourceStatus(wsId) : null;
+  const [sources, progress] = await Promise.all([showForm ? getMapsSourceStatus(wsId) : null, mapsListProgress(wsId, lists.map((l) => l.id))]);
   if (!lists.length && !showForm) return null;
+  const current = lists.find((l) => l.active && !l.completed_at);
 
   return (
     <>
       <section className="card p-6">
         <h2 className="text-lg font-bold">Listes Maps</h2>
         <p className="mt-1 text-sm text-muted">
-          Établissements choisis par catégorie et par province ou région (OpenStreetMap, complété par leur site web puis Google Places). Recherche à la création, puis chaque semaine. Résultats dans l&apos;onglet Prospects - Maps.
+          Établissements choisis par catégorie et par province ou région. Sourcing automatique chaque nuit, <b className="font-semibold text-ink-2">par ordre de priorité</b> :
+          la liste n°1 est entièrement sourcée (recherche, coordonnées via les sites web puis Google Places dans le quota gratuit, établissements manquants), passe en « Completed », puis la suivante démarre.
+          Les listes « Completed » sont re-cherchées chaque mois pour trouver les nouveaux établissements. Résultats dans l&apos;onglet Prospects - Maps.
         </p>
       </section>
       {sp.maps === "ok" && <p className="rounded-xl bg-good-bg p-3 text-sm text-good">Liste Maps enregistrée. La recherche tourne en arrière-plan : les établissements arrivent dans Prospects - Maps d&apos;ici quelques minutes.</p>}
       {showForm && <MapsListForm key={editing?.id ?? "new"} initial={editing} googleConnected={!!sources?.google} />}
 
-      {lists.map((l) => (
+      {lists.map((l, i) => {
+        const pr = progress[l.id];
+        return (
         <section key={l.id} className={`card p-5 ${l.active ? "" : "opacity-70"}`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="flex items-start gap-3">
+              <div className="flex flex-col items-center">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-soft text-sm font-bold text-cta" title="Ordre de priorité du sourcing automatique">{i + 1}</span>
+                <MapsPriorityButtons id={l.id} first={i === 0} last={i === lists.length - 1} />
+              </div>
+              <div>
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-bold">{l.name}</h3>
                 <span className="chip bg-soft text-ink-2">Maps</span>
+                {l.completed_at ? (
+                  <span className="chip bg-good-bg text-good" title={`Completed le ${new Date(l.completed_at).toLocaleDateString("fr-BE")}`}>Completed</span>
+                ) : l.active && current?.id === l.id ? (
+                  <span className="chip bg-warn-bg text-warn">Sourcing en cours</span>
+                ) : l.active ? (
+                  <span className="chip bg-soft text-muted">En file d&apos;attente</span>
+                ) : null}
                 {!l.active && <span className="chip bg-soft text-muted">En pause</span>}
               </div>
               <div className="mt-1 text-xs text-muted">
-                {l.last_run_at
-                  ? `Dernière recherche ${relativeDay(l.last_run_at).toLowerCase()} · ${l.last_run_new ?? 0} nouvel${(l.last_run_new ?? 0) > 1 ? "s" : ""} établissement${(l.last_run_new ?? 0) > 1 ? "s" : ""} sur ${(l.last_run_total ?? 0).toLocaleString("fr-FR")} · mise à jour chaque semaine`
-                  : "Recherche en cours ou pas encore lancée"}
+                {[
+                  pr?.total && `${pr.total.toLocaleString("fr-FR")} établissement${pr.total > 1 ? "s" : ""}`,
+                  pr?.total && `${pr.withPhone.toLocaleString("fr-FR")} avec téléphone`,
+                  pr?.pending && `${pr.pending.toLocaleString("fr-FR")} en cours d'enrichissement`,
+                  l.last_run_at ? `dernière recherche ${relativeDay(l.last_run_at).toLowerCase()}` : "recherche pas encore lancée",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -56,7 +79,8 @@ export async function MapsLists({ wsId, lists, sp }: { wsId: string; lists: Maps
           {l.last_error && <p className="mt-3 rounded-xl bg-warn-bg p-2 text-xs text-warn">{l.last_error}</p>}
           <div className="mt-3 border-t border-line pt-3"><MapsListActions id={l.id} active={l.active} /></div>
         </section>
-      ))}
+        );
+      })}
     </>
   );
 }

@@ -36,6 +36,9 @@ export interface MapsList {
   google_discovery: boolean;
   last_run_at?: string | null;
   last_discovery_at?: string | null;
+  priority?: number;
+  completed_at?: string | null;
+  active?: boolean;
 }
 
 const MAX_PER_RUN = 5000; // garde-fou par exécution de liste
@@ -332,14 +335,14 @@ async function saveFound(db: SB, list: MapsList, items: Found[]) {
 
 // ───────────── 2. Enrichissement : site web, puis Google Places ─────────────
 
-type PendingRow = { id: string; name: string; city: string | null; lat: number | null; lon: number | null; website: string | null; phone: string | null; email: string | null; list_ids: string[]; google_place_id: string | null };
+type PendingRow = { id: string; name: string; city: string | null; lat: number | null; lon: number | null; website: string | null; phone: string | null; email: string | null; list_ids: string[]; google_place_id: string | null; enriched_at: string | null };
 
 /**
  * Complète les établissements sans téléphone ou sans e-mail, jusqu'à `deadline` (ms epoch).
  * Cascade : site web (gratuit), puis Google Places seulement si le téléphone manque encore.
  * Un établissement qui attend Google alors que le quota est atteint reste « en attente » pour le mois suivant.
  */
-export async function enrichPending(workspaceId: string, opts: { deadline: number; batch?: number }, db: SB = supabaseAdmin()) {
+export async function enrichPending(workspaceId: string, opts: { deadline: number; batch?: number; listId?: string }, db: SB = supabaseAdmin()) {
   const google = await GoogleBudget.load(db, workspaceId);
   const { data: lists } = await db.from("maps_lists").select("id, enrich_website, enrich_google").eq("workspace_id", workspaceId);
   const listOpts = new Map<string, { w: boolean; g: boolean }>((lists ?? []).map((l: { id: string; enrich_website: boolean; enrich_google: boolean }) => [l.id, { w: l.enrich_website, g: l.enrich_google }]));
@@ -355,8 +358,8 @@ export async function enrichPending(workspaceId: string, opts: { deadline: numbe
     const phone = () => r.phone ?? (patch.phone as string | undefined);
     const email = () => r.email ?? (patch.email as string | undefined);
 
-    // a) Site web de l'établissement (gratuit)
-    if (useWebsite && website) {
+    // a) Site web de l'établissement (gratuit) — une seule fois : un établissement déjà passé qui attend Google ne le relit pas
+    if (useWebsite && website && !r.enriched_at) {
       const c = await findContactOnWebsite(website);
       if (!phone() && c.phone) Object.assign(patch, { phone: normalizePhone(c.phone) ?? c.phone, phone_source: "website" });
       if (!email() && c.email) Object.assign(patch, { email: c.email, email_source: "website" });
@@ -402,14 +405,16 @@ export async function enrichPending(workspaceId: string, opts: { deadline: numbe
   };
 
   while (Date.now() < opts.deadline) {
-    const { data: rows } = await db
+    let q = db
       .from("maps_prospects")
-      .select("id, name, city, lat, lon, website, phone, email, list_ids, google_place_id")
+      .select("id, name, city, lat, lon, website, phone, email, list_ids, google_place_id, enriched_at")
       .eq("workspace_id", workspaceId)
       .eq("enrich_status", "pending")
-      .or(`enriched_at.is.null,enriched_at.lt.${runStart}`)
-      .order("enriched_at", { ascending: true, nullsFirst: true })
-      .limit(opts.batch ?? 36);
+      .or(`enriched_at.is.null,enriched_at.lt.${runStart}`);
+    if (opts.listId) q = q.contains("list_ids", [opts.listId]);
+    // Rien d'utile à faire sans Google pour ceux qui l'attendent déjà : on ne reprend que les nouveaux
+    if (!google.available) q = q.is("enriched_at", null);
+    const { data: rows } = await q.order("enriched_at", { ascending: true, nullsFirst: true }).limit(opts.batch ?? 36);
     if (!rows?.length) break;
     // Sites web lus en parallèle (petits lots), Google reste dans le quota grâce au compteur
     for (let i = 0; i < rows.length && Date.now() < opts.deadline; i += WEBSITE_CONCURRENCY)
@@ -428,20 +433,21 @@ const near = (a: { lat: number | null; lon: number | null }, b: { lat: number | 
 
 /**
  * Pour chaque liste dont tous les établissements OpenStreetMap ont été enrichis, cherche dans Google Places ceux qui manquent.
- * Une fois par recherche OpenStreetMap (et au plus une fois par mois), dans le quota restant.
+ * Une fois par recherche OpenStreetMap, dans le quota restant.
  * Un établissement Google qui correspond à une fiche OpenStreetMap (même nom, à moins de 200 m) la complète au lieu d'être ajouté.
  */
-export async function discoverExhaustedLists(workspaceId: string, opts: { deadline: number }, db: SB = supabaseAdmin()) {
+export async function discoverExhaustedLists(workspaceId: string, opts: { deadline: number; listId?: string }, db: SB = supabaseAdmin()) {
   const google = await GoogleBudget.load(db, workspaceId);
   if (!google.available) return { discovered: 0 };
-  const { data: lists } = await db.from("maps_lists").select("*").eq("workspace_id", workspaceId).eq("active", true).eq("google_discovery", true);
-  const monthAgo = Date.now() - 30 * 86_400_000;
+  let lq = db.from("maps_lists").select("*").eq("workspace_id", workspaceId).eq("active", true).eq("google_discovery", true);
+  if (opts.listId) lq = lq.eq("id", opts.listId);
+  const { data: lists } = await lq.order("priority").order("created_at");
   let discovered = 0;
 
   for (const list of (lists ?? []) as MapsList[]) {
     if (Date.now() > opts.deadline || !google.available) break;
-    const last = list.last_discovery_at ? Date.parse(list.last_discovery_at) : 0;
-    if (last && (last > monthAgo || (list.last_run_at && last > Date.parse(list.last_run_at)))) continue;
+    // Une découverte par recherche OpenStreetMap (re-cherche mensuelle des listes « Completed »)
+    if (!list.last_run_at || (list.last_discovery_at && list.last_discovery_at >= list.last_run_at)) continue;
     const { count: pending } = await db.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).contains("list_ids", [list.id]).eq("enrich_status", "pending");
     if (pending) continue; // la zone n'est pas encore épuisée
 
@@ -458,9 +464,13 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
 
     const fresh = new Map<string, Found>();
     let completed = 0;
+    let interrupted = false;
     outer: for (const z of placeLabels(list))
       for (const key of list.categories.filter((k) => k in MAPS_CATEGORIES)) {
-        if (Date.now() > opts.deadline || !google.available) break outer;
+        if (Date.now() > opts.deadline || !google.available) {
+          interrupted = true; // reprise à la prochaine exécution (temps ou quota épuisé)
+          break outer;
+        }
         const c = MAPS_CATEGORIES[key];
         const places = await discoverPlaces(google.key!, { query: `${c.googleQuery ?? c.label} ${z.label}`, includedType: c.google, regionCode: list.country }, google.take).catch(async (e) => {
           await google.fail(e);
@@ -485,10 +495,69 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
 
     const { created } = await saveFound(db, list, [...fresh.values()]);
     discovered += created;
-    await db.from("maps_lists").update({ last_discovery_at: new Date().toISOString() }).eq("id", list.id);
+    if (!interrupted && google.available) await db.from("maps_lists").update({ last_discovery_at: new Date().toISOString() }).eq("id", list.id);
     if (completed) console.info(`discoverExhaustedLists ${list.id}: ${completed} fiches OpenStreetMap complétées par Google`);
   }
   await google.save();
   await google.warnIfExhausted();
   return { discovered };
+}
+
+// ───────────── 4. Sourcing automatique, liste par liste selon la priorité ─────────────
+
+const RESEARCH_AFTER_DAYS = 30; // une liste « Completed » est re-cherchée chaque mois (nouveaux établissements)
+
+/** Une liste est « Completed » quand tout est cherché, enrichi et (si Google est connecté) découvert. */
+async function refreshCompletion(db: SB, list: MapsList, google: GoogleBudget) {
+  const { data: fresh } = await db.from("maps_lists").select("last_run_at,last_discovery_at,completed_at,google_discovery").eq("id", list.id).single();
+  if (!fresh?.last_run_at) return false;
+  const { count: pending } = await db.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", list.workspace_id).contains("list_ids", [list.id]).eq("enrich_status", "pending");
+  const discoveryDone = !fresh.google_discovery || !google.connected || (!!fresh.last_discovery_at && fresh.last_discovery_at >= fresh.last_run_at);
+  const done = !pending && discoveryDone;
+  if (done && !fresh.completed_at) await db.from("maps_lists").update({ completed_at: new Date().toISOString() }).eq("id", list.id);
+  return done;
+}
+
+/**
+ * Sourcing automatique d'un espace (tâche de nuit, création de liste, « Mettre à jour maintenant ») :
+ * les listes actives sont traitées par ordre de priorité ; chacune reçoit le temps et le quota disponibles
+ * (recherche OpenStreetMap → sites web → Google → découverte) jusqu'à être « Completed », puis on passe à la suivante.
+ * Une liste qui n'attend plus que Google (quota du mois atteint) laisse la place aux suivantes pour les étapes gratuites.
+ * Les listes « Completed » sont re-cherchées une fois par mois pour trouver les nouveaux établissements.
+ */
+export async function autoSourceWorkspace(workspaceId: string, opts: { deadline: number; force?: string[] }, db: SB = supabaseAdmin()) {
+  const { data } = await db.from("maps_lists").select("*").eq("workspace_id", workspaceId).eq("active", true).order("priority").order("created_at");
+  const lists = (data ?? []) as MapsList[];
+  const monthAgo = Date.now() - RESEARCH_AFTER_DAYS * 86_400_000;
+  const report: { id: string; name: string; searched?: number; error?: string; completed: boolean }[] = [];
+
+  const ordered = [...lists.filter((l) => !l.completed_at), ...lists.filter((l) => l.completed_at)];
+  for (const list of ordered) {
+    if (Date.now() > opts.deadline - 15_000) break;
+    const google = await GoogleBudget.load(db, workspaceId);
+    const r: (typeof report)[number] = { id: list.id, name: list.name, completed: false };
+    report.push(r);
+
+    // Recherche OpenStreetMap : jamais faite, demandée, ou liste « Completed » depuis plus d'un mois
+    const due = !list.last_run_at || opts.force?.includes(list.id) || (list.completed_at && Date.parse(list.last_run_at) < monthAgo);
+    if (due) {
+      try {
+        const res = await runMapsList(list, db);
+        r.searched = res.total;
+        if (list.completed_at && res.created) await db.from("maps_lists").update({ completed_at: null }).eq("id", list.id); // nouveaux établissements à sourcer
+      } catch (e) {
+        r.error = errMsg(e);
+        await db.from("maps_lists").update({ last_error: r.error, last_run_at: new Date().toISOString() }).eq("id", list.id);
+        continue;
+      }
+    } else if (list.completed_at) {
+      r.completed = true;
+      continue;
+    }
+
+    await enrichPending(workspaceId, { deadline: opts.deadline - 10_000, listId: list.id }, db);
+    if (Date.now() < opts.deadline - 10_000) await discoverExhaustedLists(workspaceId, { deadline: opts.deadline - 5_000, listId: list.id }, db);
+    r.completed = await refreshCompletion(db, list, google);
+  }
+  return report;
 }

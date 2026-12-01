@@ -20,6 +20,9 @@ export interface MapsListRow {
   last_run_total: number | null;
   last_error: string | null;
   created_at: string;
+  priority: number;
+  completed_at: string | null;
+  last_discovery_at: string | null;
 }
 
 export interface MapsProspect {
@@ -47,8 +50,23 @@ export const MAPS_PAGE_SIZE = 100;
 export async function listMapsLists(wsId: string): Promise<MapsListRow[]> {
   if (isDemo) return [];
   const sb = await supabaseServer();
-  const { data } = await sb.from("maps_lists").select("*").eq("workspace_id", wsId).order("created_at");
+  const { data } = await sb.from("maps_lists").select("*").eq("workspace_id", wsId).order("priority").order("created_at");
   return (data ?? []) as MapsListRow[];
+}
+
+/** Avancement de chaque liste : établissements trouvés et encore en attente d'enrichissement. */
+export async function mapsListProgress(wsId: string, ids: string[]): Promise<Record<string, { total: number; pending: number; withPhone: number }>> {
+  if (isDemo || !ids.length) return {};
+  const sb = await supabaseServer();
+  const out: Record<string, { total: number; pending: number; withPhone: number }> = {};
+  await Promise.all(
+    ids.map(async (id) => {
+      const base = () => sb.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", wsId).contains("list_ids", [id]);
+      const [t, p, ph] = await Promise.all([base(), base().eq("enrich_status", "pending"), base().not("phone", "is", null)]);
+      out[id] = { total: t.count ?? 0, pending: p.count ?? 0, withPhone: ph.count ?? 0 };
+    }),
+  );
+  return out;
 }
 
 export async function listMapsProspects(

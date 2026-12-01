@@ -15,7 +15,8 @@ export const maxDuration = 300;
 
 type Search = { liste?: string; statut?: string; ordre?: string; q?: string; page?: string };
 
-const VIA: Record<string, string> = { osm: "via OpenStreetMap", website: "via site web", google: "via Google" };
+// Origine affichée sous une coordonnée (rien pour OpenStreetMap, la source par défaut)
+const VIA: Record<string, string> = { website: "via site web", google: "via Google" };
 
 export default async function ProspectsMaps({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
@@ -45,7 +46,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title="Prospects - Maps"
-        subtitle={`Établissements par catégorie et par région, avec leurs coordonnées${lastRun ? ` · mis à jour ${relativeDay(lastRun).toLowerCase()}` : ""}`}
+        subtitle={`Établissements par catégorie et par région, sourcés automatiquement chaque nuit par ordre de priorité${lastRun ? ` · mis à jour ${relativeDay(lastRun).toLowerCase()}` : ""}`}
       >
         {lists.length > 0 && (
           <form role="search" className="w-full sm:w-auto">
@@ -85,7 +86,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
             </select>
             <select name="liste" defaultValue={list?.id ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Liste">
               <option value="">Toutes les listes</option>
-              {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.active ? "" : " (en pause)"}</option>)}
+              {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{!l.active ? " (en pause)" : l.completed_at ? " (Completed)" : ""}</option>)}
             </select>
             <select name="ordre" defaultValue={order} className="input h-9 w-auto shrink-0 py-0" aria-label="Tri">
               <option value="desc">Plus récents d&apos;abord</option>
@@ -176,7 +177,7 @@ function Contact({ value, href, via, searching }: { value: string | null; href: 
   return (
     <div>
       <a href={href ?? undefined} className="break-all hover:text-cta">{value}</a>
-      {via && <div className="text-xs text-muted">{VIA[via]}</div>}
+      {via && VIA[via] && <div className="text-xs text-muted">{VIA[via]}</div>}
     </div>
   );
 }
