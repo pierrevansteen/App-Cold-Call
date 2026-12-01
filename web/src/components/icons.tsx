@@ -23,4 +23,6 @@ export const IconEdit = ({ className }: P) => base(<><path d="M4 20h4L19 9l-4-4L
 export const IconDots = ({ className }: P) => base(<><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>, className);
 export const IconCalendar = ({ className }: P) => base(<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18" /><path d="M8 3v4" /><path d="M16 3v4" /></>, className);
 export const IconMap = ({ className }: P) => base(<><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14" /><path d="M15 6v14" /></>, className);
+export const IconList = ({ className }: P) => base(<><path d="M9 6h11" /><path d="M9 12h11" /><path d="M9 18h11" /><path d="M4.5 6h.01" /><path d="M4.5 12h.01" /><path d="M4.5 18h.01" /></>, className);
+export const IconKanban = ({ className }: P) => base(<><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="9.5" y="4" width="5" height="11" rx="1.5" /><rect x="16" y="4" width="5" height="7" rx="1.5" /></>, className);
 export const IconBriefcase = ({ className }: P) => base(<><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2" /><path d="M3 13h18" /></>, className);

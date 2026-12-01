@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { IconKanban, IconList } from "./icons";
 
 /** Filtres complémentaires des onglets Prospection : présence d'un e-mail et d'un téléphone. */
 export function ContactFilters({ email, tel }: { email?: string; tel?: string }) {
@@ -18,18 +19,29 @@ export function ContactFilters({ email, tel }: { email?: string; tel?: string })
   );
 }
 
-/** Bascule Liste / Kanban : garde tous les filtres en cours. */
+/** Bascule Liste / Kanban (pictos, à la hauteur de la recherche et de la cloche) : garde tous les filtres en cours. */
 export function ViewToggle({ base, params, view }: { base: string; params: Record<string, string | undefined>; view: "liste" | "kanban" }) {
   const href = (v: "liste" | "kanban") => {
     const q = new URLSearchParams(Object.entries(params).filter(([k, x]) => x && k !== "vue" && k !== "page") as [string, string][]);
     if (v === "kanban") q.set("vue", "kanban");
     return `${base}${q.size ? `?${q}` : ""}`;
   };
+  const items = [
+    { v: "liste" as const, label: "Vue liste", Icon: IconList },
+    { v: "kanban" as const, label: "Vue Kanban", Icon: IconKanban },
+  ];
   return (
-    <div className="flex shrink-0 gap-1 rounded-full border border-line bg-white p-1" role="group" aria-label="Affichage">
-      {(["liste", "kanban"] as const).map((v) => (
-        <Link key={v} href={href(v)} aria-current={view === v ? "true" : undefined} className={`rounded-full px-3 py-1 text-sm font-medium ${view === v ? "bg-cta text-white" : "text-ink-2 hover:text-cta"}`}>
-          {v === "liste" ? "Liste" : "Kanban"}
+    <div className="flex h-9 shrink-0 items-center gap-0.5 rounded-full border border-line bg-white p-0.5" role="group" aria-label="Affichage">
+      {items.map(({ v, label, Icon }) => (
+        <Link
+          key={v}
+          href={href(v)}
+          aria-label={label}
+          title={label}
+          aria-current={view === v ? "true" : undefined}
+          className={`grid h-8 w-8 place-items-center rounded-full ${view === v ? "bg-cta text-white" : "text-ink-2 hover:text-cta"}`}
+        >
+          <Icon className="h-4 w-4" />
         </Link>
       ))}
     </div>

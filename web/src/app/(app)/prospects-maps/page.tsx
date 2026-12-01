@@ -63,8 +63,9 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
         title="Prospects - Maps"
         subtitle={`Établissements par catégorie et par région, sourcés automatiquement chaque nuit par ordre de priorité${lastRun ? ` · mis à jour ${relativeDay(lastRun).toLowerCase()}` : ""}`}
       >
+        {lists.length > 0 && <ViewToggle base="/prospects-maps" params={sp} view={view} />}
         {lists.length > 0 && (
-          <form role="search" className="w-full sm:w-auto">
+          <form role="search" className="min-w-0 flex-1 sm:w-auto sm:flex-none">
             {status && <input type="hidden" name="statut" value={status} />}
             {list && <input type="hidden" name="liste" value={list.id} />}
             {order === "asc" && <input type="hidden" name="ordre" value="asc" />}
@@ -96,7 +97,6 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
           <form className="mb-4 flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1">
             {sp.q && <input type="hidden" name="q" value={sp.q} />}
             {view === "kanban" && <input type="hidden" name="vue" value="kanban" />}
-            <ViewToggle base="/prospects-maps" params={sp} view={view} />
             {view === "liste" && (
               <select name="statut" defaultValue={status ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Statut">
                 <option value="">Tous les statuts</option>
