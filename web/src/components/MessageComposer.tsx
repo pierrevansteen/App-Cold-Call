@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { generateProspectMessage, getMessageGoals } from "@/app/writer-actions";
 import { addProspectNote } from "@/app/notes-actions";
 import { Modal } from "@/components/ProspectStatus";
-import { phoneKind, toInternational } from "@/lib/phone";
+import { phoneKind, toInternational, whatsappLinks } from "@/lib/phone";
 
 let goalsCache: Promise<string[]> | null = null;
 const loadGoals = () => (goalsCache ??= getMessageGoals().catch((e) => ((goalsCache = null), Promise.reject(e))));
@@ -62,8 +62,16 @@ export function MessageComposer(p: Props) {
       comment: `Message ${channel === "email" ? "e-mail" : "WhatsApp"} préparé avec l'IA (${how})${picked.length ? ` · objectifs : ${picked.join(", ")}` : ""}\n${channel === "email" && subject ? `Objet : ${subject}\n` : ""}${body}`,
     }).catch(() => undefined);
 
-  const mailto = `mailto:${p.email ?? ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  const wa = intl ? `https://wa.me/${intl}?text=${encodeURIComponent(body)}` : null;
+  /** Le message est aussi copié : si WhatsApp ne le reprend pas, il suffit de le coller (Cmd + V). */
+  const openWhatsapp = (how: string) => {
+    navigator.clipboard?.writeText(body).catch(() => undefined);
+    keepCopy(`ouvert dans ${how}`);
+    setInfo("Message copié : si WhatsApp ne l'affiche pas, collez-le dans la conversation (Cmd + V ou Ctrl + V).");
+  };
+
+  // Sauts de ligne au format des e-mails (CRLF), respectés par toutes les messageries
+  const mailto = `mailto:${p.email ?? ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replace(/\n/g, "\r\n"))}`;
+  const wa = intl ? whatsappLinks(intl, body) : null;
   const chip = (on: boolean) => `chip border px-3 py-1 ${on ? "border-cta bg-soft text-cta" : "border-line bg-white text-ink-2 hover:border-cta"}`;
 
   return (
@@ -134,9 +142,14 @@ export function MessageComposer(p: Props) {
                     Ouvrir dans ma messagerie{p.email ? "" : " (adresse à compléter)"}
                   </a>
                 ) : p.whatsapp && wa ? (
-                  <a href={wa} target="_blank" rel="noopener noreferrer" onClick={() => keepCopy("ouvert dans WhatsApp")} className="btn py-1.5 text-sm text-white" style={{ background: "#1faa59" }} title={`Depuis votre WhatsApp (${p.whatsapp})`}>
-                    Ouvrir dans WhatsApp
-                  </a>
+                  <>
+                    <a href={wa.app} target="_blank" rel="noopener noreferrer" onClick={() => openWhatsapp("application WhatsApp")} className="btn py-1.5 text-sm text-white" style={{ background: "#1faa59" }} title={`Depuis votre WhatsApp (${p.whatsapp})`}>
+                      Ouvrir dans WhatsApp
+                    </a>
+                    <a href={wa.web} target="_blank" rel="noopener noreferrer" onClick={() => openWhatsapp("WhatsApp Web")} className="btn btn-ghost py-1.5 text-sm" title="WhatsApp dans le navigateur : le message est toujours pré-rempli">
+                      WhatsApp Web
+                    </a>
+                  </>
                 ) : (
                   <Link href="/reglages/integrations" className="btn btn-ghost py-1.5 text-sm">Connecter mon WhatsApp</Link>
                 )}

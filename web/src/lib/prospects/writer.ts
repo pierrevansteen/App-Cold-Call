@@ -52,8 +52,8 @@ export function buildSystem(r: DraftRequest): string {
   const lang = LANG[r.settings.analysis_language] ?? "français";
   const channelRules =
     r.channel === "whatsapp"
-      ? `Canal : WhatsApp. Message court (40 à 90 mots), naturel et direct, en 2 ou 3 paragraphes très courts, sans objet (subject = ""), sans formule de politesse d'e-mail, sans mise en forme Markdown. Une seule question ou proposition claire à la fin.`
-      : `Canal : e-mail. Objet de 4 à 9 mots, précis et non racoleur. Corps de 80 à 170 mots, paragraphes courts, une seule demande claire (call-to-action), formule de politesse simple, puis une signature « ${r.sender.name} — ${r.sender.company} ». Pas de Markdown.`;
+      ? `Canal : WhatsApp. Message court (40 à 90 mots), naturel et direct, sans objet (subject = ""), sans formule de politesse d'e-mail, sans mise en forme Markdown. Mise en page : la salutation seule sur la première ligne (ex. « Bonjour Madame Dupont, »), une ligne vide, puis 2 ou 3 paragraphes très courts séparés par une ligne vide. Une seule question ou proposition claire à la fin.`
+      : `Canal : e-mail. Objet de 4 à 9 mots, précis et non racoleur. Corps de 80 à 170 mots, une seule demande claire (call-to-action). Pas de Markdown. Mise en page du corps : la salutation seule sur la première ligne (ex. « Bonjour Madame Dupont, »), une ligne vide, puis des paragraphes courts séparés par une ligne vide, puis la formule de politesse, une ligne vide et la signature « ${r.sender.name} — ${r.sender.company} ».`;
   return `Tu rédiges, pour un commercial, un message de prospection B2B à envoyer à un prospect. Écris en ${lang}, en vouvoyant le destinataire.
 
 Entreprise du commercial (${r.sender.company}) — ce qu'elle vend et à qui :
@@ -112,5 +112,19 @@ export async function draftMessage(r: DraftRequest, client: Pick<Anthropic, "bet
   }
   const body = String(out.body ?? "").trim();
   if (!body) throw new Error("L'IA n'a rien rédigé : réessayez.");
-  return { subject: r.channel === "email" ? String(out.subject ?? "").trim() : "", body };
+  return { subject: r.channel === "email" ? String(out.subject ?? "").trim() : "", body: formatBody(body) };
+}
+
+const GREETING = /^((?:madame,\s*monsieur|bonjour|bonsoir|hello|madame|monsieur|cher|chère|chers|mesdames)\b[^\n,!]{0,60}[,!])[ \t]*(?=\S)/i;
+
+/**
+ * Mise en page garantie, même si le modèle s'écarte de la consigne : salutation seule sur sa ligne suivie d'une
+ * ligne vide (« Bonjour, » + ligne vide + « Je me permets… »), paragraphes séparés par une ligne vide, pas plus.
+ */
+export function formatBody(text: string): string {
+  let t = text.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").trim();
+  // « Bonjour, je me permets… » → « Bonjour, », ligne vide, « Je me permets… »
+  t = t.replace(GREETING, "$1\n\n").replace(/^([^\n]+\n\n)(\p{Ll})/u, (_, a: string, c: string) => a + c.toUpperCase());
+  t = t.replace(/^([^\n]+[,!])\n(?!\n)/, "$1\n\n"); // salutation suivie d'un simple retour à la ligne
+  return t.replace(/\n{3,}/g, "\n\n");
 }
