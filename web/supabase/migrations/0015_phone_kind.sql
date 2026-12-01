@@ -55,3 +55,7 @@ create index if not exists maps_prospects_ws_phone_type on public.maps_prospects
 -- Chaque utilisateur ne voit et ne modifie que le sien (policy prof_self existante sur profiles).
 alter table public.profiles add column if not exists whatsapp_number text
   check (whatsapp_number is null or whatsapp_number ~ '^\+\d{8,15}$');
+
+-- Objectifs de message proposés au commercial quand il rédige un e-mail ou un WhatsApp avec l'IA (Réglages › IA)
+alter table public.ai_settings add column if not exists message_goals text[] not null default
+  array['Introduire FLUGIA','Confirmer un rendez-vous','Proposer une démo','Relancer après un appel','Relancer sans réponse','Envoyer une documentation','Remercier après un échange','Reprendre contact'];

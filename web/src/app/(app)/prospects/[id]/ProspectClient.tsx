@@ -12,6 +12,7 @@ import {
 } from "@/app/prospects-actions";
 import { ProspectStatusSelect } from "@/components/ProspectStatus";
 import { ContactActions, PhoneKindChip } from "@/components/ContactActions";
+import { MessageComposer } from "@/components/MessageComposer";
 import { phoneKind } from "@/lib/phone";
 import { ACTIVITY_KINDS } from "@/lib/prospects/taxonomy";
 import type { ProspectContact } from "@/lib/prospects/data";
@@ -102,8 +103,9 @@ export function Contacts({ companyId, contacts, lushaOn, country, whatsapp }: { 
                   {c.phone && <span><a href={`tel:${c.phone}`} className="hover:text-cta">☎ {c.phone}</a><PhoneKindChip phone={c.phone} country={country} /></span>}
                   {c.mobile && <span><a href={`tel:${c.mobile}`} className="hover:text-cta">📱 {c.mobile}</a><PhoneKindChip phone={c.mobile} country={country} /></span>}
                 </div>
-                <div className="mt-1.5">
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
                   <ContactActions phone={[c.mobile, c.phone].find((n) => phoneKind(n, country) === "mobile") ?? c.mobile ?? c.phone} email={c.email} country={country} whatsapp={whatsapp} />
+                  <MessageComposer source="recrutement" prospectId={companyId} contactId={c.id} prospectName={c.full_name} phone={[c.mobile, c.phone].find((n) => phoneKind(n, country) === "mobile") ?? c.mobile ?? c.phone} email={c.email} country={country} whatsapp={whatsapp} />
                 </div>
                 {revealErr[c.id] && <div className="mt-1 text-xs text-bad">{revealErr[c.id]}</div>}
                 <div className="mt-1 text-xs text-muted">

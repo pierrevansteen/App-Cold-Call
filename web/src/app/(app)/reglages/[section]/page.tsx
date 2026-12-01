@@ -168,6 +168,7 @@ async function Ai({ wsId, admin }: { wsId: string; admin: boolean }) {
           <Field label="Glossaire métier" hint="Noms de produits, acronymes, clients récurrents : améliore la transcription et l'analyse."><textarea name="glossary" rows={3} defaultValue={s.glossary ?? ""} className="input" /></Field>
           <Field label="Catégories d'objections" hint="Les catégories que l'IA utilise, et celles proposées quand un prospect passe en « Perdu ». Ajoutez les vôtres."><textarea name="objection_taxonomy" rows={3} defaultValue={s.objection_taxonomy.join("\n")} className="input" /></Field>
           <Field label="Types de signaux d'achat" hint="Proposés (et obligatoires) quand un prospect passe en « Démo ». Un par ligne."><textarea name="signal_taxonomy" rows={4} defaultValue={s.signal_taxonomy.join("\n")} className="input" /></Field>
+          <Field label="Objectifs de message" hint="Proposés quand un commercial rédige un e-mail ou un WhatsApp avec l'IA (« Rédiger avec l'IA » sur chaque prospect). Un par ligne."><textarea name="message_goals" rows={5} defaultValue={s.message_goals.join("\n")} className="input" /></Field>
         </fieldset>
         {admin ? <Save /> : <p className="text-xs text-muted">Seuls les administrateurs peuvent modifier ces réglages.</p>}
       </form>

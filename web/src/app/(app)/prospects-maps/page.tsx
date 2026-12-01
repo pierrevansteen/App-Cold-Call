@@ -9,6 +9,7 @@ import { MAPS_PAGE_SIZE, listMapsKanban, listMapsLists, listMapsProspects, type 
 import { parsePresence, parsePhoneFilter } from "@/lib/prospects/data";
 import { Kanban } from "@/components/Kanban";
 import { ContactActions, PhoneKindChip } from "@/components/ContactActions";
+import { MessageComposer } from "@/components/MessageComposer";
 import { NotesButton } from "@/components/ProspectStatus";
 import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
 import { relativeDay } from "@/lib/format";
@@ -195,7 +196,10 @@ function Row({ p, lists, whatsapp }: { p: MapsProspect; lists: string[]; whatsap
       </td>
       <td className="whitespace-nowrap px-3 py-3">
         <Contact value={p.phone} href={p.phone ? `tel:${p.phone.replace(/[^\d+]/g, "")}` : null} via={p.phone_source} searching={searching} kind={<PhoneKindChip phone={p.phone} country={p.country} />} />
-        <div className="mt-1.5"><ContactActions phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} /></div>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <ContactActions phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} />
+          <MessageComposer source="maps" prospectId={p.id} prospectName={p.name} phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} />
+        </div>
       </td>
       <td className="px-3 py-3">
         <Contact value={p.email} href={p.email ? `mailto:${p.email}` : null} via={p.email_source} searching={searching} />
@@ -242,7 +246,10 @@ function MapsCard({ p, lists, whatsapp }: { p: MapsProspect; lists: string[]; wh
         )}
         {p.email ? <a href={`mailto:${p.email}`} className="block break-all hover:text-cta" draggable={false}>{p.email}</a> : <span className="block text-muted">Pas d&apos;e-mail</span>}
       </div>
-      <div className="mt-1.5"><ContactActions phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} compact /></div>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <ContactActions phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} compact />
+        <MessageComposer source="maps" prospectId={p.id} prospectName={p.name} phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} compact />
+      </div>
       {lists.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{lists.map((n) => <span key={n} className="chip bg-soft text-ink-2">{n}</span>)}</div>}
     </>
   );

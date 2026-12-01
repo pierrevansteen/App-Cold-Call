@@ -10,7 +10,7 @@ const loadOptions = () => (optionsCache ??= getFeedbackOptions().catch((e) => ((
 const KIND_LABEL: Record<NoteKind, string> = { signal: "Signal d'achat", objection: "Objection", comment: "Commentaire" };
 
 /** Fenêtre modale (élément <dialog> natif : focus piégé, Échap pour fermer). */
-function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
+export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -55,7 +55,7 @@ function FeedbackForm({ needs, to, onSubmit, onCancel }: { needs: "signal" | "ob
       <p className="text-sm text-ink-2">
         Passage en <b>« {STATUS_BY_KEY[to]?.label} »</b> : {needs === "signal" ? "quel signal d'achat ce prospect a-t-il montré ?" : "quelle objection a fait perdre ce prospect ?"}
       </p>
-      <label className="block space-y-1">
+      <label className="flex flex-col gap-1">
         <span className="label">{needs === "signal" ? "Type de signal d'achat" : "Type d'objection"} <span className="text-bad">*</span></span>
         <select required value={label} onChange={(e) => setLabel(e.target.value)} className="input" autoFocus>
           <option value="" disabled>{opts ? "Choisir…" : "Chargement…"}</option>
@@ -64,7 +64,7 @@ function FeedbackForm({ needs, to, onSubmit, onCancel }: { needs: "signal" | "ob
         </select>
       </label>
       {label === "__autre" && <input required value={other} onChange={(e) => setOther(e.target.value)} placeholder="Précisez" className="input" maxLength={120} />}
-      <label className="block space-y-1">
+      <label className="flex flex-col gap-1">
         <span className="label">Commentaire <span className="font-normal text-muted">(facultatif)</span></span>
         <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} maxLength={2000} className="input" />
       </label>

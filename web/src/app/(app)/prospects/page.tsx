@@ -5,6 +5,7 @@ import { isDemo } from "@/lib/supabase/server";
 import { listOfferRows, listWatchlists, parsePresence, parsePhoneFilter, type OfferRow, type ProspectContact } from "@/lib/prospects/data";
 import { Kanban } from "@/components/Kanban";
 import { ContactActions, PhoneKindChip } from "@/components/ContactActions";
+import { MessageComposer } from "@/components/MessageComposer";
 import { phoneKind } from "@/lib/phone";
 import { NotesButton } from "@/components/ProspectStatus";
 import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
@@ -243,7 +244,10 @@ function ContactRow({ c, companyId, country, whatsapp }: { c: ProspectContact; c
             {phone ? <a href={`tel:${phone.replace(/\s+/g, "")}`} className="text-cta hover:underline">{phone}</a> : <span className="text-muted">—</span>}
             {phone && <PhoneKindChip phone={phone} country={country} />}
             {c.mobile && c.phone && c.phone !== c.mobile && <div className="text-xs text-muted">{c.phone}</div>}
-            <div className="mt-1"><ContactActions phone={pickPhone(c, country)} email={c.email} country={country} whatsapp={whatsapp} compact /></div>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              <ContactActions phone={pickPhone(c, country)} email={c.email} country={country} whatsapp={whatsapp} compact />
+              <MessageComposer source="recrutement" prospectId={companyId} contactId={c.id} prospectName={c.full_name} phone={pickPhone(c, country)} email={c.email} country={country} whatsapp={whatsapp} compact />
+            </div>
           </td>
           <td className="px-3 py-2">{c.email ? <a href={`mailto:${c.email}`} className="break-all text-cta hover:underline">{c.email}</a> : <span className="text-muted">—</span>}</td>
         </>
