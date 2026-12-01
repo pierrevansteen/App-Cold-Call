@@ -6,8 +6,10 @@ import { STATUSES } from "@/lib/prospects/taxonomy";
 import { MAPS_CATEGORIES } from "@/lib/prospects/maps/categories";
 import { zoneLabel } from "@/lib/prospects/maps/zones";
 import { MAPS_PAGE_SIZE, listMapsKanban, listMapsLists, listMapsProspects, type MapsProspect } from "@/lib/prospects/maps/data";
-import { parsePresence } from "@/lib/prospects/data";
+import { parsePresence, parsePhoneFilter } from "@/lib/prospects/data";
 import { Kanban } from "@/components/Kanban";
+import { ContactActions, PhoneKindChip } from "@/components/ContactActions";
+import { MessageComposer } from "@/components/MessageComposer";
 import { NotesButton } from "@/components/ProspectStatus";
 import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
 import { relativeDay } from "@/lib/format";
@@ -34,7 +36,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
   const order = sp.ordre === "asc" ? "asc" : "desc";
   const page = Math.max(1, Number(sp.page) || 1);
   const email = parsePresence(sp.email);
-  const tel = parsePresence(sp.tel);
+  const tel = parsePhoneFilter(sp.tel);
   const view = sp.vue === "kanban" ? "kanban" : "liste";
   const filters = { listId: list?.id, q: sp.q, order, email, tel } as const;
   const kanban = lists.length && view === "kanban" ? await listMapsKanban(v.workspace.id, filters, STATUSES.map((s) => s.key), KANBAN_PER_COLUMN) : null;
@@ -122,7 +124,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
               kind="maps"
               perColumn={KANBAN_PER_COLUMN}
               counts={kanban?.counts ?? {}}
-              cards={rows.map((p) => ({ id: p.id, name: p.name, status: p.status, node: <MapsCard p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} /> }))}
+              cards={rows.map((p) => ({ id: p.id, name: p.name, status: p.status, node: <MapsCard p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} whatsapp={v.whatsapp} /> }))}
             />
           ) : (
           <>
@@ -147,7 +149,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
                     </td>
                   </tr>
                 )}
-                {rows.map((p) => <Row key={p.id} p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} />)}
+                {rows.map((p) => <Row key={p.id} p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} whatsapp={v.whatsapp} />)}
               </tbody>
             </table>
           </div>
@@ -172,7 +174,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
   );
 }
 
-function Row({ p, lists }: { p: MapsProspect; lists: string[] }) {
+function Row({ p, lists, whatsapp }: { p: MapsProspect; lists: string[]; whatsapp: string | null }) {
   const searching = p.enrich_status === "pending";
   const location = [p.address, [p.postcode, p.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") || (p.region ? zoneLabel(p.region) : "—");
   return (
@@ -193,7 +195,11 @@ function Row({ p, lists }: { p: MapsProspect; lists: string[] }) {
         <div className="flex max-w-48 flex-wrap gap-1">{lists.length ? lists.map((n) => <span key={n} className="chip truncate bg-soft text-ink-2">{n}</span>) : <span className="text-muted">—</span>}</div>
       </td>
       <td className="whitespace-nowrap px-3 py-3">
-        <Contact value={p.phone} href={p.phone ? `tel:${p.phone.replace(/[^\d+]/g, "")}` : null} via={p.phone_source} searching={searching} />
+        <Contact value={p.phone} href={p.phone ? `tel:${p.phone.replace(/[^\d+]/g, "")}` : null} via={p.phone_source} searching={searching} kind={<PhoneKindChip phone={p.phone} country={p.country} />} />
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <ContactActions phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} />
+          <MessageComposer source="maps" prospectId={p.id} prospectName={p.name} phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} />
+        </div>
       </td>
       <td className="px-3 py-3">
         <Contact value={p.email} href={p.email ? `mailto:${p.email}` : null} via={p.email_source} searching={searching} />
@@ -211,26 +217,38 @@ function Row({ p, lists }: { p: MapsProspect; lists: string[] }) {
   );
 }
 
-function Contact({ value, href, via, searching }: { value: string | null; href: string | null; via: string | null; searching: boolean }) {
+function Contact({ value, href, via, searching, kind }: { value: string | null; href: string | null; via: string | null; searching: boolean; kind?: React.ReactNode }) {
   if (!value) return <span className="text-xs text-muted">{searching ? "Recherche en cours…" : "Non trouvé"}</span>;
   return (
     <div>
       <a href={href ?? undefined} className="break-all hover:text-cta">{value}</a>
+      {kind}
       {via && VIA[via] && <div className="text-xs text-muted">{VIA[via]}</div>}
     </div>
   );
 }
 
 /** Carte Kanban d'un établissement. */
-function MapsCard({ p, lists }: { p: MapsProspect; lists: string[] }) {
+function MapsCard({ p, lists, whatsapp }: { p: MapsProspect; lists: string[]; whatsapp: string | null }) {
   const where = [p.postcode, p.city].filter(Boolean).join(" ") || (p.region ? zoneLabel(p.region) : "");
   return (
     <>
       <div className="font-semibold">{p.name}</div>
       <div className="text-xs text-muted">{[p.category ? MAPS_CATEGORIES[p.category]?.label ?? p.category : null, where].filter(Boolean).join(" · ")}</div>
       <div className="mt-1.5 space-y-0.5 text-xs">
-        {p.phone ? <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} className="block hover:text-cta" draggable={false}>{p.phone}</a> : <span className="block text-muted">Pas de téléphone</span>}
+        {p.phone ? (
+          <div>
+            <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} className="hover:text-cta" draggable={false}>{p.phone}</a>
+            <PhoneKindChip phone={p.phone} country={p.country} />
+          </div>
+        ) : (
+          <span className="block text-muted">Pas de téléphone</span>
+        )}
         {p.email ? <a href={`mailto:${p.email}`} className="block break-all hover:text-cta" draggable={false}>{p.email}</a> : <span className="block text-muted">Pas d&apos;e-mail</span>}
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <ContactActions phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} compact />
+        <MessageComposer source="maps" prospectId={p.id} prospectName={p.name} phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} compact />
       </div>
       {lists.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{lists.map((n) => <span key={n} className="chip bg-soft text-ink-2">{n}</span>)}</div>}
     </>

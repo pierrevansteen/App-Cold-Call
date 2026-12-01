@@ -30,6 +30,8 @@ export interface AiSettings {
   objection_taxonomy: string[];
   /** Types de signaux d'achat proposés quand un prospect passe en « Démo ». */
   signal_taxonomy: string[];
+  /** Objectifs proposés quand un commercial rédige un message avec l'IA (introduire FLUGIA, confirmer un RDV…). */
+  message_goals: string[];
   persona: string | null;
   call_types: string[];
 }
@@ -72,6 +74,8 @@ export interface Viewer {
   role: Role;
   workspace: Workspace;
   workspaces: Pick<Workspace, "id" | "name">[];
+  /** Numéro WhatsApp connecté par l'utilisateur (« +32470123456 »), ou null. */
+  whatsapp: string | null;
 }
 
 /** Type d'appel réservé : seuls ces appels alimentent les analytics commerciales. */
@@ -98,6 +102,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   company_context: null,
   glossary: null,
   objection_taxonomy: ["Prix / Budget", "Timing", "Besoin pas clair", "Concurrence", "Validation interne", "Confiance"],
+  message_goals: ["Introduire FLUGIA", "Confirmer un rendez-vous", "Proposer une démo", "Relancer après un appel", "Relancer sans réponse", "Envoyer une documentation", "Remercier après un échange", "Reprendre contact"],
   signal_taxonomy: ["Besoin confirmé", "Budget disponible", "Décideur impliqué", "Date de démarrage fixée", "Demande de prix / devis", "Demande de démo", "Intérêt pour une fonctionnalité", "Insatisfait de la solution actuelle"],
   persona: null,
   call_types: [...DEFAULT_CALL_TYPES],

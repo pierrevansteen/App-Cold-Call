@@ -68,7 +68,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
             </details>
           </section>
 
-          <Contacts companyId={c.id} contacts={contacts} lushaOn={lushaOn} />
+          <Contacts companyId={c.id} contacts={contacts} lushaOn={lushaOn} country={c.country} whatsapp={v.whatsapp} />
 
           <section className="card p-5">
             <h2 className="font-bold">Offres d&apos;emploi ({offers.length})</h2>

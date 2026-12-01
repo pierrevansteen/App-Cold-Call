@@ -54,7 +54,7 @@ export async function listMapsLists(wsId: string): Promise<MapsListRow[]> {
   return (data ?? []) as MapsListRow[];
 }
 
-export type MapsFilters = { listId?: string; status?: string; q?: string; order?: "asc" | "desc"; email?: "avec" | "sans"; tel?: "avec" | "sans" };
+export type MapsFilters = { listId?: string; status?: string; q?: string; order?: "asc" | "desc"; email?: "avec" | "sans"; tel?: "avec" | "sans" | "mobile" | "fixe" };
 const COLS = "id,name,category,phone,email,website,address,postcode,city,region,country,status,list_ids,phone_source,email_source,enrich_status,first_seen_at";
 
 /** Requête filtrée commune à la liste et au Kanban (synchrone : la requête ne part qu'à l'await final). */
@@ -63,7 +63,8 @@ function filtered(sb: Awaited<ReturnType<typeof supabaseServer>>, wsId: string, 
   if (f.listId) q = q.contains("list_ids", [f.listId]);
   if (f.status) q = q.eq("status", f.status);
   if (f.email) q = f.email === "avec" ? q.not("email", "is", null) : q.is("email", null);
-  if (f.tel) q = f.tel === "avec" ? q.not("phone", "is", null) : q.is("phone", null);
+  if (f.tel === "mobile" || f.tel === "fixe") q = q.eq("phone_type", f.tel); // calculé par la base (fonction phone_kind)
+  else if (f.tel) q = f.tel === "avec" ? q.not("phone", "is", null) : q.is("phone", null);
   const s = f.q?.trim().replace(/[%,()*\\]/g, " ").trim();
   if (s) q = q.or(`name.ilike.%${s}%,city.ilike.%${s}%,phone.ilike.%${s}%,email.ilike.%${s}%`);
   return q;

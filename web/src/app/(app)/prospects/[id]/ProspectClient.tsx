@@ -11,6 +11,9 @@ import {
   searchRecruiters,
 } from "@/app/prospects-actions";
 import { ProspectStatusSelect } from "@/components/ProspectStatus";
+import { ContactActions, PhoneKindChip } from "@/components/ContactActions";
+import { MessageComposer } from "@/components/MessageComposer";
+import { phoneKind } from "@/lib/phone";
 import { ACTIVITY_KINDS } from "@/lib/prospects/taxonomy";
 import type { ProspectContact } from "@/lib/prospects/data";
 
@@ -36,9 +39,7 @@ export function OdooButton({ companyId, synced, link }: { companyId: string; syn
   );
 }
 
-const waLink = (phone: string) => `https://wa.me/${phone.replace(/[^\d+]/g, "").replace(/^\+/, "").replace(/^00/, "")}`;
-
-export function Contacts({ companyId, contacts, lushaOn }: { companyId: string; contacts: ProspectContact[]; lushaOn: boolean }) {
+export function Contacts({ companyId, contacts, lushaOn, country, whatsapp }: { companyId: string; contacts: ProspectContact[]; lushaOn: boolean; country: string | null; whatsapp: string | null }) {
   const [searching, startSearch] = useTransition();
   const [searchRes, setSearchRes] = useState<Result>(null);
   const [revealing, setRevealing] = useState<string | null>(null);
@@ -99,9 +100,12 @@ export function Contacts({ companyId, contacts, lushaOn }: { companyId: string; 
                 {c.job_title && <div className="text-sm text-ink-2">{c.job_title}</div>}
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                   {c.email && <a href={`mailto:${c.email}`} className="text-cta hover:underline">{c.email}</a>}
-                  {c.phone && <a href={`tel:${c.phone}`} className="hover:text-cta">☎ {c.phone}</a>}
-                  {c.mobile && <a href={`tel:${c.mobile}`} className="hover:text-cta">📱 {c.mobile}</a>}
-                  {(c.mobile ?? c.phone) && <a href={waLink((c.mobile ?? c.phone)!)} target="_blank" rel="noreferrer" className="text-good hover:underline">WhatsApp</a>}
+                  {c.phone && <span><a href={`tel:${c.phone}`} className="hover:text-cta">☎ {c.phone}</a><PhoneKindChip phone={c.phone} country={country} /></span>}
+                  {c.mobile && <span><a href={`tel:${c.mobile}`} className="hover:text-cta">📱 {c.mobile}</a><PhoneKindChip phone={c.mobile} country={country} /></span>}
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  <ContactActions phone={[c.mobile, c.phone].find((n) => phoneKind(n, country) === "mobile") ?? c.mobile ?? c.phone} email={c.email} country={country} whatsapp={whatsapp} />
+                  <MessageComposer source="recrutement" prospectId={companyId} contactId={c.id} prospectName={c.full_name} phone={[c.mobile, c.phone].find((n) => phoneKind(n, country) === "mobile") ?? c.mobile ?? c.phone} email={c.email} country={country} whatsapp={whatsapp} />
                 </div>
                 {revealErr[c.id] && <div className="mt-1 text-xs text-bad">{revealErr[c.id]}</div>}
                 <div className="mt-1 text-xs text-muted">

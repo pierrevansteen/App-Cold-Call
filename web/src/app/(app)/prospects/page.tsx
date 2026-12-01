@@ -2,8 +2,11 @@ import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { getViewer } from "@/lib/data";
 import { isDemo } from "@/lib/supabase/server";
-import { listOfferRows, listWatchlists, parsePresence, type OfferRow, type ProspectContact } from "@/lib/prospects/data";
+import { listOfferRows, listWatchlists, parsePresence, parsePhoneFilter, type OfferRow, type ProspectContact } from "@/lib/prospects/data";
 import { Kanban } from "@/components/Kanban";
+import { ContactActions, PhoneKindChip } from "@/components/ContactActions";
+import { MessageComposer } from "@/components/MessageComposer";
+import { phoneKind } from "@/lib/phone";
 import { NotesButton } from "@/components/ProspectStatus";
 import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
 import { fallbackApproach } from "@/lib/prospects/approach";
@@ -25,7 +28,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
   const status = STATUSES.some((s) => s.key === sp.statut) ? sp.statut : undefined;
   const order = sp.ordre === "asc" ? "asc" : "desc";
   const email = parsePresence(sp.email);
-  const tel = parsePresence(sp.tel);
+  const tel = parsePhoneFilter(sp.tel);
   const view = sp.vue === "kanban" ? "kanban" : "liste";
   const rows = lists.length ? await listOfferRows(v.workspace.id, { watchlistId: list?.id, status: view === "kanban" ? undefined : status, q: sp.q, order, email, tel }) : [];
   const lastRun = lists.map((l) => l.last_run_at).filter(Boolean).sort().at(-1) ?? null;
@@ -135,7 +138,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
                                 <th className="px-3 py-2 font-semibold">LinkedIn</th>
                               </tr>
                             </thead>
-                            <tbody>{contacts.map((ct) => <ContactRow key={ct.id} c={ct} companyId={c.id} />)}</tbody>
+                            <tbody>{contacts.map((ct) => <ContactRow key={ct.id} c={ct} companyId={c.id} country={c.country ?? o.country} whatsapp={v.whatsapp} />)}</tbody>
                           </table>
                         </div>
                       ) : (
@@ -224,7 +227,7 @@ function RecruitmentKanban({ rows, listName }: { rows: OfferRow[]; listName: Rec
   return <Kanban kind="recrutement" cards={cards} counts={counts} perColumn={Number.MAX_SAFE_INTEGER} />;
 }
 
-function ContactRow({ c, companyId }: { c: ProspectContact; companyId: string }) {
+function ContactRow({ c, companyId, country, whatsapp }: { c: ProspectContact; companyId: string; country: string | null; whatsapp: string | null }) {
   const phone = c.mobile || c.phone;
   const hidden = !c.revealed && !phone && !c.email;
   return (
@@ -239,7 +242,12 @@ function ContactRow({ c, companyId }: { c: ProspectContact; companyId: string })
         <>
           <td className="px-3 py-2 whitespace-nowrap">
             {phone ? <a href={`tel:${phone.replace(/\s+/g, "")}`} className="text-cta hover:underline">{phone}</a> : <span className="text-muted">—</span>}
+            {phone && <PhoneKindChip phone={phone} country={country} />}
             {c.mobile && c.phone && c.phone !== c.mobile && <div className="text-xs text-muted">{c.phone}</div>}
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              <ContactActions phone={pickPhone(c, country)} email={c.email} country={country} whatsapp={whatsapp} compact />
+              <MessageComposer source="recrutement" prospectId={companyId} contactId={c.id} prospectName={c.full_name} phone={pickPhone(c, country)} email={c.email} country={country} whatsapp={whatsapp} compact />
+            </div>
           </td>
           <td className="px-3 py-2">{c.email ? <a href={`mailto:${c.email}`} className="break-all text-cta hover:underline">{c.email}</a> : <span className="text-muted">—</span>}</td>
         </>
@@ -247,4 +255,9 @@ function ContactRow({ c, companyId }: { c: ProspectContact; companyId: string })
       <td className="px-3 py-2">{c.linkedin_url ? <a href={c.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-cta hover:underline">Profil ↗</a> : <span className="text-muted">—</span>}</td>
     </tr>
   );
+}
+
+/** Numéro à utiliser pour les boutons : le mobile s'il y en a un (WhatsApp), sinon le fixe. */
+function pickPhone(c: ProspectContact, country: string | null) {
+  return [c.mobile, c.phone].find((n) => phoneKind(n, country) === "mobile") ?? c.mobile ?? c.phone;
 }

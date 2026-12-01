@@ -16,6 +16,7 @@ import {
 } from "@/lib/data";
 import { generateFollowUp } from "@/lib/analysis/analyze";
 import { normalizeCallTypes, type AiSettings } from "@/lib/types";
+import { toInternational } from "@/lib/phone";
 import { isDemo, supabaseServer } from "@/lib/supabase/server";
 import { connectOdoo, disconnectOdoo } from "@/lib/integrations/odoo";
 import { disconnectCalendarAccount } from "@/lib/calendar";
@@ -119,6 +120,7 @@ export async function saveAi(form: FormData) {
     glossary: str("glossary"),
     objection_taxonomy: tags("objection_taxonomy"),
     signal_taxonomy: tags("signal_taxonomy"),
+    message_goals: tags("message_goals"),
     persona: str("persona"),
     call_types: normalizeCallTypes(tags("call_types")),
   };
@@ -184,4 +186,21 @@ export async function disconnectCalendar(id: string) {
   const v = await viewerOrThrow();
   await disconnectCalendarAccount(v.user_id, id);
   revalidatePath("/agenda");
+}
+
+/** Numéro WhatsApp de l'utilisateur connecté (le sien uniquement). Vide = déconnecter. */
+export async function saveWhatsapp(_prev: { ok?: boolean; error?: string } | null, form: FormData): Promise<{ ok?: boolean; error?: string }> {
+  const v = await viewerOrThrow();
+  if (isDemo) return { error: "Indisponible en mode démo." };
+  const raw = String(form.get("number") ?? "").trim();
+  let value: string | null = null;
+  if (raw) {
+    const intl = toInternational(raw, String(form.get("country") ?? "be"));
+    if (!intl || intl.length < 8 || intl.length > 15) return { error: "Numéro invalide. Exemple : +32 470 12 34 56." };
+    value = `+${intl}`;
+  }
+  const { error } = await (await supabaseServer()).from("profiles").update({ whatsapp_number: value }).eq("user_id", v.user_id);
+  if (error) return { error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: true };
 }
