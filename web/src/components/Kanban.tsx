@@ -21,14 +21,10 @@ export function Kanban({ kind, cards, counts, perColumn }: { kind: "recrutement"
   const [items, setItems] = useState(cards);
   const [total, setTotal] = useState(counts);
   const [over, setOver] = useState<string | null>(null);
-  const [dragging, setDragging] = useState<string | null>(null);
   const { request, dialog } = useStatusChange(kind);
-  // Filet de sécurité : toute fin de glisser dans la page (lâché hors d'une colonne, Échap…) rend son aspect à la carte
+  // Fin de glisser n'importe où dans la page (lâché hors d'une colonne, Échap…) : plus de colonne en surbrillance
   useEffect(() => {
-    const end = () => {
-      setDragging(null);
-      setOver(null);
-    };
+    const end = () => setOver(null);
     window.addEventListener("dragend", end);
     window.addEventListener("drop", end);
     return () => {
@@ -77,8 +73,6 @@ export function Kanban({ kind, cards, counts, perColumn }: { kind: "recrutement"
             onDrop={(e) => {
               e.preventDefault();
               setOver(null);
-              // La carte change de colonne : React recrée l'élément, et son « dragend » n'arrive jamais. On le remet donc ici.
-              setDragging(null);
               move(e.dataTransfer.getData("text/plain"), s.key);
             }}
             className={`flex w-72 shrink-0 flex-col rounded-2xl border p-2 ${over === s.key ? "border-cta bg-soft" : "border-line bg-softer"}`}
@@ -95,11 +89,14 @@ export function Kanban({ kind, cards, counts, perColumn }: { kind: "recrutement"
                   onDragStart={(e) => {
                     e.dataTransfer.setData("text/plain", c.id);
                     e.dataTransfer.effectAllowed = "move";
-                    setDragging(c.id);
+                    // Aspect « en cours de glisser » posé sur l'élément lui-même (pas dans l'état React) : si la carte change
+                    // de colonne, React crée un nouvel élément propre ; sinon « dragend » le retire. Elle ne peut pas rester grisée.
+                    const el = e.currentTarget;
+                    requestAnimationFrame(() => el.classList.add("opacity-40"));
                   }}
-                  onDragEnd={() => setDragging(null)}
+                  onDragEnd={(e) => e.currentTarget.classList.remove("opacity-40")}
                   title="Glissez la carte dans une autre colonne pour changer son statut"
-                  className={`cursor-grab rounded-xl border border-line bg-white p-3 text-sm shadow-sm transition active:cursor-grabbing ${dragging === c.id ? "opacity-40" : "hover:border-cta"}`}
+                  className="cursor-grab rounded-xl border border-line bg-white p-3 text-sm shadow-sm hover:border-cta active:cursor-grabbing"
                 >
                   {c.node}
                   <div className="mt-2 flex items-center justify-between gap-2">
