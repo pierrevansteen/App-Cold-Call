@@ -41,4 +41,13 @@ export function phoneKind(raw: string | null | undefined, country?: string | nul
   );
 }
 
+/**
+ * Liens WhatsApp vers une conversation, texte pré-rempli. Le lien court « wa.me » perd souvent le texte quand il
+ * passe par l'application WhatsApp de l'ordinateur : on utilise le lien complet, et WhatsApp Web en second choix.
+ */
+export function whatsappLinks(intl: string, text?: string) {
+  const q = new URLSearchParams({ phone: intl, ...(text ? { text } : {}) }).toString().replace(/\+/g, "%20");
+  return { app: `https://api.whatsapp.com/send?${q}`, web: `https://web.whatsapp.com/send?${q}` };
+}
+
 export const PHONE_KIND_LABEL: Record<PhoneKind, string> = { mobile: "Mobile", fixe: "Fixe", autre: "Autre" };

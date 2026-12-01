@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { phoneKind, toInternational, PHONE_KIND_LABEL } from "@/lib/phone";
+import { phoneKind, toInternational, whatsappLinks, PHONE_KIND_LABEL } from "@/lib/phone";
 
 /**
  * Boutons de contact d'un prospect :
@@ -36,10 +36,10 @@ export function ContactActions({
     const from = `depuis votre WhatsApp (${whatsapp})`;
     return (
       <span className="inline-flex flex-wrap gap-1.5">
-        <a href={`https://wa.me/${intl}`} target="_blank" rel="noopener noreferrer" draggable={false} className={`${pill} border-[#1faa59] bg-[#1faa59] text-white hover:bg-[#178a48]`} title={`Ouvre la conversation ${from} : cliquez ensuite sur l'icône d'appel de WhatsApp`}>
+        <a href={whatsappLinks(intl).app} target="_blank" rel="noopener noreferrer" draggable={false} className={`${pill} border-[#1faa59] bg-[#1faa59] text-white hover:bg-[#178a48]`} title={`Ouvre la conversation ${from} : cliquez ensuite sur l'icône d'appel de WhatsApp`}>
           <WaIcon /> Appeler
         </a>
-        <a href={`https://wa.me/${intl}?text=${encodeURIComponent("Bonjour, ")}`} target="_blank" rel="noopener noreferrer" draggable={false} className={`${pill} border-[#1faa59] bg-white text-[#178a48] hover:bg-[#e9f8ef]`} title={`Écrire un message ${from}`}>
+        <a href={whatsappLinks(intl, "Bonjour,\n\n").app} target="_blank" rel="noopener noreferrer" draggable={false} className={`${pill} border-[#1faa59] bg-white text-[#178a48] hover:bg-[#e9f8ef]`} title={`Écrire un message ${from}`}>
           <WaIcon /> Message
         </a>
       </span>

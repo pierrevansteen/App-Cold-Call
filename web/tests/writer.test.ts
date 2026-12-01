@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { draftMessage, type DraftRequest } from "../src/lib/prospects/writer";
+import { draftMessage, formatBody, type DraftRequest } from "../src/lib/prospects/writer";
+import { whatsappLinks } from "../src/lib/phone";
 import { DEFAULT_AI_SETTINGS } from "../src/lib/types";
 
 const req = (patch: Partial<DraftRequest> = {}): DraftRequest => ({
@@ -28,9 +29,9 @@ const reply = (json: object, stop = "end_turn") => ({ stop_reason: stop, content
 
 describe("Rédaction de messages avec l'IA", () => {
   it("envoie le contexte, les objectifs, la note et la fiche, en sortie structurée", async () => {
-    const { client, create } = fakeClient(reply({ subject: "Confirmation de notre rendez-vous", body: "Bonjour Madame Dumont, …" }));
+    const { client, create } = fakeClient(reply({ subject: "Confirmation de notre rendez-vous", body: "Bonjour Madame Dumont,\n\nJe vous confirme…" }));
     const d = await draftMessage(req(), client);
-    expect(d).toEqual({ subject: "Confirmation de notre rendez-vous", body: "Bonjour Madame Dumont, …" });
+    expect(d).toEqual({ subject: "Confirmation de notre rendez-vous", body: "Bonjour Madame Dumont,\n\nJe vous confirme…" });
     const p = create.mock.calls[0][0];
     expect(p.model).toBe("claude-opus-5-5");
     expect(p.output_config).toMatchObject({ effort: "low", format: { type: "json_schema", schema: { required: ["subject", "body"], additionalProperties: false } } });
@@ -58,5 +59,19 @@ describe("Rédaction de messages avec l'IA", () => {
     await expect(draftMessage(req(), fakeClient(reply({}, "refusal")).client)).rejects.toThrow(/refusé/);
     await expect(draftMessage(req(), fakeClient({ stop_reason: "end_turn", content: [{ type: "text", text: "pas du json" }] }).client)).rejects.toThrow(/illisible/);
     await expect(draftMessage(req(), fakeClient(reply({ subject: "x", body: "  " })).client)).rejects.toThrow(/rien rédigé/);
+  });
+
+  it("mise en page : salutation seule sur sa ligne, puis une ligne vide", () => {
+    expect(formatBody("Bonjour, je me permets de vous écrire au sujet de l'Hôtel de Pourtalès. Dans l'hôtellerie…")).toBe("Bonjour,\n\nJe me permets de vous écrire au sujet de l'Hôtel de Pourtalès. Dans l'hôtellerie…");
+    expect(formatBody("Bonjour Madame Dupont,\nJe me permets…")).toBe("Bonjour Madame Dupont,\n\nJe me permets…");
+    expect(formatBody("Bonjour,\n\n\n\nTexte.\r\n\r\n\r\nCordialement,\nPierre")).toBe("Bonjour,\n\nTexte.\n\nCordialement,\nPierre");
+    expect(formatBody("Madame, Monsieur, nous accompagnons…")).toBe("Madame, Monsieur,\n\nNous accompagnons…");
+    expect(formatBody("Je reviens vers vous.")).toBe("Je reviens vers vous.");
+  });
+
+  it("liens WhatsApp : texte complet pré-rempli, espaces et retours à la ligne encodés", () => {
+    const l = whatsappLinks("32470123456", "Bonjour,\n\nÀ jeudi ?");
+    expect(l.app).toBe("https://api.whatsapp.com/send?phone=32470123456&text=Bonjour%2C%0A%0A%C3%80%20jeudi%20%3F");
+    expect(l.web).toBe("https://web.whatsapp.com/send?phone=32470123456&text=Bonjour%2C%0A%0A%C3%80%20jeudi%20%3F");
   });
 });
