@@ -28,6 +28,8 @@ export interface AiSettings {
   company_context: string | null;
   glossary: string | null;
   objection_taxonomy: string[];
+  /** Types de signaux d'achat proposés quand un prospect passe en « Démo ». */
+  signal_taxonomy: string[];
   persona: string | null;
   call_types: string[];
 }
@@ -96,6 +98,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   company_context: null,
   glossary: null,
   objection_taxonomy: ["Prix / Budget", "Timing", "Besoin pas clair", "Concurrence", "Validation interne", "Confiance"],
+  signal_taxonomy: ["Besoin confirmé", "Budget disponible", "Décideur impliqué", "Date de démarrage fixée", "Demande de prix / devis", "Demande de démo", "Intérêt pour une fonctionnalité", "Insatisfait de la solution actuelle"],
   persona: null,
   call_types: [...DEFAULT_CALL_TYPES],
 };

@@ -9,26 +9,16 @@ import {
   publishToOdoo,
   revealRecruiter,
   searchRecruiters,
-  setCompanyStatus,
 } from "@/app/prospects-actions";
-import { ACTIVITY_KINDS, STATUSES } from "@/lib/prospects/taxonomy";
+import { ProspectStatusSelect } from "@/components/ProspectStatus";
+import { ACTIVITY_KINDS } from "@/lib/prospects/taxonomy";
 import type { ProspectContact } from "@/lib/prospects/data";
 
 type Result = { ok?: boolean; error?: string; message?: string; url?: string } | null;
 
+/** Statut de l'entreprise (signal d'achat demandé pour « Démo », objection pour « Perdu »). */
 export function StatusSelect({ id, status }: { id: string; status: string }) {
-  const [pending, start] = useTransition();
-  return (
-    <select
-      aria-label="Statut"
-      disabled={pending}
-      defaultValue={status}
-      onChange={(e) => start(() => setCompanyStatus(id, e.target.value))}
-      className="input w-auto font-semibold"
-    >
-      {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-    </select>
-  );
+  return <ProspectStatusSelect source="recrutement" id={id} status={status} />;
 }
 
 export function OdooButton({ companyId, synced, link }: { companyId: string; synced: boolean; link: string | null }) {

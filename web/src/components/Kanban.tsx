@@ -1,26 +1,28 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
-import { setCompanyStatus } from "@/app/prospects-actions";
-import { setMapsProspectStatus } from "@/app/maps-actions";
+import { useEffect, useState } from "react";
+import { NotesButton, useStatusChange } from "@/components/ProspectStatus";
 import { STATUSES } from "@/lib/prospects/taxonomy";
 
 export interface KanbanCard {
   id: string;
+  name: string;
   status: string;
   node: React.ReactNode; // contenu de la carte, rendu côté serveur
 }
 
 /**
  * Vue Kanban de la prospection : une colonne par statut.
- * On change le statut en glissant une carte vers une autre colonne, ou avec la liste « Statut » de la carte (clavier, mobile).
+ * On change le statut en glissant une carte vers une autre colonne (souris), ou avec la liste « Statut » de la carte (clavier, mobile).
+ * « Démo » demande le signal d'achat, « Perdu » l'objection : la carte revient à sa place si on annule.
  */
 export function Kanban({ kind, cards, counts, perColumn }: { kind: "recrutement" | "maps"; cards: KanbanCard[]; counts: Record<string, number>; perColumn: number }) {
   const router = useRouter();
   const [items, setItems] = useState(cards);
   const [total, setTotal] = useState(counts);
   const [over, setOver] = useState<string | null>(null);
-  const [, start] = useTransition();
+  const [dragging, setDragging] = useState<string | null>(null);
+  const { request, dialog } = useStatusChange(kind);
   useEffect(() => {
     setItems(cards);
     setTotal(counts);
@@ -29,16 +31,23 @@ export function Kanban({ kind, cards, counts, perColumn }: { kind: "recrutement"
   const move = (id: string, to: string) => {
     const card = items.find((c) => c.id === id);
     if (!card || card.status === to) return;
-    // Affichage immédiat, puis enregistrement
-    setItems((xs) => xs.map((c) => (c.id === id ? { ...c, status: to } : c)));
-    setTotal((t) => ({ ...t, [card.status]: Math.max(0, (t[card.status] ?? 1) - 1), [to]: (t[to] ?? 0) + 1 }));
-    start(async () => {
-      await (kind === "maps" ? setMapsProspectStatus(id, to) : setCompanyStatus(id, to));
-      router.refresh();
+    const from = card.status;
+    const shift = (a: string, b: string) => {
+      setItems((xs) => xs.map((c) => (c.id === id ? { ...c, status: b } : c)));
+      setTotal((t) => ({ ...t, [a]: Math.max(0, (t[a] ?? 1) - 1), [b]: (t[b] ?? 0) + 1 }));
+    };
+    // Affichage immédiat, puis enregistrement (avec saisie obligatoire pour Démo / Perdu) ; retour en arrière si annulé
+    shift(from, to);
+    // Pas de startTransition ici : React n'afficherait la fenêtre de saisie qu'à la fin de la transition, donc jamais.
+    void request(id, to).then((ok) => {
+      if (!ok) shift(to, from);
+      else router.refresh();
     });
   };
 
   return (
+    <>
+    {dialog}
     <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-3">
       {STATUSES.map((s) => {
         const col = items.filter((c) => c.status === s.key);
@@ -68,16 +77,25 @@ export function Kanban({ kind, cards, counts, perColumn }: { kind: "recrutement"
                 <article
                   key={c.id}
                   draggable
-                  onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)}
-                  className="cursor-grab rounded-xl border border-line bg-white p-3 text-sm shadow-sm active:cursor-grabbing"
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData("text/plain", c.id);
+                    e.dataTransfer.effectAllowed = "move";
+                    setDragging(c.id);
+                  }}
+                  onDragEnd={() => setDragging(null)}
+                  title="Glissez la carte dans une autre colonne pour changer son statut"
+                  className={`cursor-grab rounded-xl border border-line bg-white p-3 text-sm shadow-sm transition active:cursor-grabbing ${dragging === c.id ? "opacity-40" : "hover:border-cta"}`}
                 >
                   {c.node}
-                  <label className="mt-2 flex items-center gap-1.5 text-xs text-muted">
-                    Statut
-                    <select value={c.status} onChange={(e) => move(c.id, e.target.value)} className="input h-7 w-auto py-0 text-xs" aria-label="Changer le statut">
-                      {STATUSES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
-                    </select>
-                  </label>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-xs text-muted">
+                      Statut
+                      <select value={c.status} onChange={(e) => move(c.id, e.target.value)} className="input h-7 w-auto py-0 text-xs" aria-label="Changer le statut">
+                        {STATUSES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                      </select>
+                    </label>
+                    <NotesButton source={kind} id={c.id} name={c.name} />
+                  </div>
                 </article>
               ))}
               {!col.length && <p className="px-2 py-6 text-center text-xs text-muted">Glissez une carte ici</p>}
@@ -89,5 +107,6 @@ export function Kanban({ kind, cards, counts, perColumn }: { kind: "recrutement"
         );
       })}
     </div>
+    </>
   );
 }

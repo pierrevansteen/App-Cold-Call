@@ -77,6 +77,8 @@ export const STATUSES = [
   { key: "ignored", label: "Écarté", tone: "bg-softer text-muted" },
 ] as const;
 export type CompanyStatus = (typeof STATUSES)[number]["key"];
+/** Saisie obligatoire selon le statut d'arrivée : « Démo » exige un signal d'achat, « Perdu » une objection. */
+export const REQUIRED_FEEDBACK: Record<string, "signal" | "objection" | undefined> = { meeting: "signal", lost: "objection" };
 export const STATUS_BY_KEY = Object.fromEntries(STATUSES.map((s) => [s.key, s])) as Record<string, (typeof STATUSES)[number]>;
 
 export const ACTIVITY_KINDS = [

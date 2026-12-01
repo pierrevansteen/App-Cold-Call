@@ -8,6 +8,7 @@ import { zoneLabel } from "@/lib/prospects/maps/zones";
 import { MAPS_PAGE_SIZE, listMapsKanban, listMapsLists, listMapsProspects, type MapsProspect } from "@/lib/prospects/maps/data";
 import { parsePresence } from "@/lib/prospects/data";
 import { Kanban } from "@/components/Kanban";
+import { NotesButton } from "@/components/ProspectStatus";
 import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
 import { relativeDay } from "@/lib/format";
 import { MapsRefreshButton, MapsStatusSelect } from "./MapsClient";
@@ -121,7 +122,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
               kind="maps"
               perColumn={KANBAN_PER_COLUMN}
               counts={kanban?.counts ?? {}}
-              cards={rows.map((p) => ({ id: p.id, status: p.status, node: <MapsCard p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} /> }))}
+              cards={rows.map((p) => ({ id: p.id, name: p.name, status: p.status, node: <MapsCard p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} /> }))}
             />
           ) : (
           <>
@@ -198,7 +199,14 @@ function Row({ p, lists }: { p: MapsProspect; lists: string[] }) {
         <Contact value={p.email} href={p.email ? `mailto:${p.email}` : null} via={p.email_source} searching={searching} />
       </td>
       <td className="px-3 py-3 text-ink-2">{location}</td>
-      <td className="px-5 py-3">{isDemo ? p.status : <MapsStatusSelect id={p.id} status={p.status} />}</td>
+      <td className="px-5 py-3">
+        {isDemo ? p.status : (
+          <div className="flex flex-col items-start gap-1">
+            <MapsStatusSelect id={p.id} status={p.status} />
+            <NotesButton source="maps" id={p.id} name={p.name} />
+          </div>
+        )}
+      </td>
     </tr>
   );
 }

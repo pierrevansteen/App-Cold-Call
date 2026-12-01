@@ -4,6 +4,7 @@ import { getViewer } from "@/lib/data";
 import { isDemo } from "@/lib/supabase/server";
 import { listOfferRows, listWatchlists, parsePresence, type OfferRow, type ProspectContact } from "@/lib/prospects/data";
 import { Kanban } from "@/components/Kanban";
+import { NotesButton } from "@/components/ProspectStatus";
 import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
 import { fallbackApproach } from "@/lib/prospects/approach";
 import { STATUSES, STATUS_BY_KEY, SOURCE_LABEL } from "@/lib/prospects/taxonomy";
@@ -174,6 +175,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
 
                     <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
                       {!isDemo && <StatusSelect companyId={c.id} status={c.status} />}
+                      {!isDemo && <NotesButton source="recrutement" id={c.id} name={c.name} className="btn btn-ghost" />}
                       <Link href={`/prospects/${c.id}`} className="btn btn-ghost">Fiche entreprise et historique</Link>
                     </div>
                   </div>
@@ -201,6 +203,7 @@ function RecruitmentKanban({ rows, listName }: { rows: OfferRow[]; listName: Rec
     const lists = [...new Set(offers.flatMap((o) => o.offer.watchlist_ids.map((id) => listName[id]).filter(Boolean)))];
     return {
       id: c.id,
+      name: c.name,
       status: c.status,
       node: (
         <>
