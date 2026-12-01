@@ -5,17 +5,17 @@ import { IconKanban, IconList } from "./icons";
 export function ContactFilters({ email, tel }: { email?: string; tel?: string }) {
   return (
     <>
-      <select name="email" defaultValue={email ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="E-mail du contact">
+      <select name="email" defaultValue={email ?? ""} className="input h-9 w-auto shrink-0 py-0 pl-3 pr-8 text-sm" aria-label="E-mail du contact">
         <option value="">E-mail : tous</option>
-        <option value="avec">Contact a un e-mail</option>
-        <option value="sans">Contact n&apos;a pas d&apos;e-mail</option>
+        <option value="avec">A un e-mail</option>
+        <option value="sans">N&apos;a pas d&apos;e-mail</option>
       </select>
-      <select name="tel" defaultValue={tel ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Téléphone du contact">
+      <select name="tel" defaultValue={tel ?? ""} className="input h-9 w-auto shrink-0 py-0 pl-3 pr-8 text-sm" aria-label="Téléphone du contact">
         <option value="">Téléphone : tous</option>
-        <option value="avec">Contact a un téléphone</option>
-        <option value="sans">Contact n&apos;a pas de téléphone</option>
-        <option value="mobile">Contact a un mobile</option>
-        <option value="fixe">Contact a un fixe</option>
+        <option value="avec">A un téléphone</option>
+        <option value="sans">N&apos;a pas de téléphone</option>
+        <option value="mobile">A un mobile</option>
+        <option value="fixe">A un fixe</option>
       </select>
     </>
   );
