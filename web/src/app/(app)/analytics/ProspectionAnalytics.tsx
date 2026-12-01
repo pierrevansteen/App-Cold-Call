@@ -178,7 +178,7 @@ function Changes({ s, period }: { s: ProspectionStats; period: Period }) {
       </div>
 
       <details className="mt-4 text-sm">
-        <summary className="cursor-pointer text-xs font-semibold text-muted hover:text-cta">Voir les données en tableau</summary>
+        <summary className="cursor-pointer text-xs font-semibold text-muted hover:text-cta">Voir les données en tableau (du plus récent au plus ancien)</summary>
         <div className="mt-2 overflow-x-auto">
           <table className="w-full min-w-[640px] text-xs">
             <thead className="text-left text-muted">
@@ -189,7 +189,7 @@ function Changes({ s, period }: { s: ProspectionStats; period: Period }) {
               </tr>
             </thead>
             <tbody>
-              {s.buckets.map((b) => (
+              {[...s.buckets].reverse().map((b) => (
                 <tr key={b.key} className="border-b border-line last:border-0">
                   <td className="py-1 pr-3">{b.label}</td>
                   {CHANGE_SERIES.map((x) => <td key={x.key} className="px-2 py-1 text-right tabular-nums">{b.counts[x.key] ?? 0}</td>)}
