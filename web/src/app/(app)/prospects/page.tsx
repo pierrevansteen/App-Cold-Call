@@ -74,26 +74,31 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
         </section>
       ) : (
         <>
-          <form className="mb-4 flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1">
-            {sp.q && <input type="hidden" name="q" value={sp.q} />}
-            {view === "kanban" && <input type="hidden" name="vue" value="kanban" />}
-            {view === "liste" && <select name="statut" defaultValue={status ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Statut">
-              <option value="">Tous les statuts</option>
-              {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>}
-            <select name="liste" defaultValue={list?.id ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Liste">
-              <option value="">Toutes les listes</option>
-              {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.active ? "" : " (en pause)"}</option>)}
-            </select>
-            <select name="ordre" defaultValue={order} className="input h-9 w-auto shrink-0 py-0" aria-label="Tri">
-              <option value="desc">Plus récentes d&apos;abord</option>
-              <option value="asc">Plus anciennes d&apos;abord</option>
-            </select>
-            <ContactFilters email={email} tel={tel} />
-            <button className="btn btn-ghost h-9 shrink-0 py-0">Filtrer</button>
-            {filtered && <Link href={view === "kanban" ? "/prospects?vue=kanban" : "/prospects"} className="shrink-0 text-sm text-muted hover:text-cta">Réinitialiser</Link>}
-            <span className="ml-auto shrink-0 pl-2 text-sm text-muted">{rows.length} offre{rows.length > 1 ? "s" : ""}{sp.q ? ` pour « ${sp.q} »` : ""}</span>
-          </form>
+          {/* Résultats et réinitialisation au-dessus des filtres, alignés à droite sur « Filtrer » */}
+          <div className="mb-4 w-fit max-w-full">
+            <div className="mb-1.5 flex items-center justify-end gap-3 text-sm text-muted">
+              {filtered && <Link href={view === "kanban" ? "/prospects?vue=kanban" : "/prospects"} className="hover:text-cta">Réinitialiser</Link>}
+              <span>{rows.length} offre{rows.length > 1 ? "s" : ""}{sp.q ? ` pour « ${sp.q} »` : ""}</span>
+            </div>
+            <form className="flex flex-wrap items-center gap-2">
+              {sp.q && <input type="hidden" name="q" value={sp.q} />}
+              {view === "kanban" && <input type="hidden" name="vue" value="kanban" />}
+              {view === "liste" && <select name="statut" defaultValue={status ?? ""} className="input h-9 w-auto shrink-0 py-0 pl-3 pr-8 text-sm" aria-label="Statut">
+                <option value="">Tous les statuts</option>
+                {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+              </select>}
+              <select name="liste" defaultValue={list?.id ?? ""} className="input h-9 w-auto max-w-60 shrink-0 py-0 pl-3 pr-8 text-sm" aria-label="Liste">
+                <option value="">Toutes les listes</option>
+                {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.active ? "" : " (en pause)"}</option>)}
+              </select>
+              <select name="ordre" defaultValue={order} className="input h-9 w-auto shrink-0 py-0 pl-3 pr-8 text-sm" aria-label="Tri">
+                <option value="desc">Récentes d&apos;abord</option>
+                <option value="asc">Anciennes d&apos;abord</option>
+              </select>
+              <ContactFilters email={email} tel={tel} />
+              <button className="btn btn-ghost h-9 shrink-0 py-0">Filtrer</button>
+            </form>
+          </div>
 
           {view === "kanban" ? (
             <RecruitmentKanban rows={rows} listName={listName} />
