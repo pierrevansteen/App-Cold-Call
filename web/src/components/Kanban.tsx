@@ -23,6 +23,19 @@ export function Kanban({ kind, cards, counts, perColumn }: { kind: "recrutement"
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const { request, dialog } = useStatusChange(kind);
+  // Filet de sécurité : toute fin de glisser dans la page (lâché hors d'une colonne, Échap…) rend son aspect à la carte
+  useEffect(() => {
+    const end = () => {
+      setDragging(null);
+      setOver(null);
+    };
+    window.addEventListener("dragend", end);
+    window.addEventListener("drop", end);
+    return () => {
+      window.removeEventListener("dragend", end);
+      window.removeEventListener("drop", end);
+    };
+  }, []);
   useEffect(() => {
     setItems(cards);
     setTotal(counts);
@@ -64,6 +77,8 @@ export function Kanban({ kind, cards, counts, perColumn }: { kind: "recrutement"
             onDrop={(e) => {
               e.preventDefault();
               setOver(null);
+              // La carte change de colonne : React recrée l'élément, et son « dragend » n'arrive jamais. On le remet donc ici.
+              setDragging(null);
               move(e.dataTransfer.getData("text/plain"), s.key);
             }}
             className={`flex w-72 shrink-0 flex-col rounded-2xl border p-2 ${over === s.key ? "border-cta bg-soft" : "border-line bg-softer"}`}
