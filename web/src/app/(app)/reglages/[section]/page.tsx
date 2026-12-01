@@ -165,7 +165,8 @@ async function Ai({ wsId, admin }: { wsId: string; admin: boolean }) {
           <Field label="Contexte de l'entreprise" hint="Ce qui vous différencie, vos arguments clés, vos concurrents."><textarea name="company_context" rows={4} defaultValue={s.company_context ?? ""} className="input" /></Field>
           <Field label="Persona cible" hint="Le profil du prospect idéal, pour situer les signaux d'achat."><textarea name="persona" rows={3} defaultValue={s.persona ?? ""} className="input" /></Field>
           <Field label="Glossaire métier" hint="Noms de produits, acronymes, clients récurrents : améliore la transcription et l'analyse."><textarea name="glossary" rows={3} defaultValue={s.glossary ?? ""} className="input" /></Field>
-          <Field label="Catégories d'objections" hint="Les catégories que l'IA utilise. Ajoutez les vôtres."><textarea name="objection_taxonomy" rows={3} defaultValue={s.objection_taxonomy.join("\n")} className="input" /></Field>
+          <Field label="Catégories d'objections" hint="Les catégories que l'IA utilise, et celles proposées quand un prospect passe en « Perdu ». Ajoutez les vôtres."><textarea name="objection_taxonomy" rows={3} defaultValue={s.objection_taxonomy.join("\n")} className="input" /></Field>
+          <Field label="Types de signaux d'achat" hint="Proposés (et obligatoires) quand un prospect passe en « Démo ». Un par ligne."><textarea name="signal_taxonomy" rows={4} defaultValue={s.signal_taxonomy.join("\n")} className="input" /></Field>
         </fieldset>
         {admin ? <Save /> : <p className="text-xs text-muted">Seuls les administrateurs peuvent modifier ces réglages.</p>}
       </form>

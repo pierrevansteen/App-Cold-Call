@@ -118,6 +118,7 @@ export async function saveAi(form: FormData) {
     company_context: str("company_context"),
     glossary: str("glossary"),
     objection_taxonomy: tags("objection_taxonomy"),
+    signal_taxonomy: tags("signal_taxonomy"),
     persona: str("persona"),
     call_types: normalizeCallTypes(tags("call_types")),
   };

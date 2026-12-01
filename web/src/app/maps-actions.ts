@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/data";
 import { isDemo, supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
-import { STATUSES } from "@/lib/prospects/taxonomy";
+import { REQUIRED_FEEDBACK, STATUSES } from "@/lib/prospects/taxonomy";
 import { MAPS_CATEGORIES } from "@/lib/prospects/maps/categories";
 import { isMapsCountry, zoneCodes } from "@/lib/prospects/maps/zones";
 import { autoSourceWorkspace, runMapsList, type MapsList } from "@/lib/prospects/maps/engine";
@@ -150,9 +150,10 @@ export async function deleteMapsList(id: string) {
 
 // ───────────── Tableau « Prospects - Maps » ─────────────
 
+/** Changement de statut simple. « Démo » et « Perdu » passent par changeProspectStatus (signal / objection obligatoire). */
 export async function setMapsProspectStatus(id: string, status: string) {
   const v = await viewer();
-  if (!STATUSES.some((s) => s.key === status)) return;
+  if (!STATUSES.some((s) => s.key === status) || REQUIRED_FEEDBACK[status]) return;
   await (await supabaseServer()).from("maps_prospects").update({ status }).eq("id", id).eq("workspace_id", v.workspace.id);
   revalidatePath("/prospects-maps");
 }

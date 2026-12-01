@@ -1,23 +1,12 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { refreshMapsLists, setMapsProspectStatus } from "@/app/maps-actions";
-import { STATUSES } from "@/lib/prospects/taxonomy";
+import { useState } from "react";
+import { refreshMapsLists } from "@/app/maps-actions";
+import { ProspectStatusSelect } from "@/components/ProspectStatus";
 
-/** Statut d'un établissement, modifiable directement dans le tableau. */
+/** Statut d'un établissement, modifiable directement dans le tableau (signal / objection demandé pour Démo / Perdu). */
 export function MapsStatusSelect({ id, status }: { id: string; status: string }) {
-  const [pending, start] = useTransition();
-  return (
-    <select
-      aria-label="Statut"
-      disabled={pending}
-      defaultValue={status}
-      onChange={(e) => start(() => setMapsProspectStatus(id, e.target.value))}
-      className="input h-8 w-auto py-0 text-sm font-semibold"
-    >
-      {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-    </select>
-  );
+  return <ProspectStatusSelect source="maps" id={id} status={status} className="input h-8 w-auto py-0 text-sm font-semibold" />;
 }
 
 /** « Mettre à jour maintenant » : relance les listes Maps en arrière-plan, puis recharge la page à intervalles. */

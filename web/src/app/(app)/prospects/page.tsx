@@ -2,7 +2,10 @@ import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { getViewer } from "@/lib/data";
 import { isDemo } from "@/lib/supabase/server";
-import { listOfferRows, listWatchlists, type ProspectContact } from "@/lib/prospects/data";
+import { listOfferRows, listWatchlists, parsePresence, type OfferRow, type ProspectContact } from "@/lib/prospects/data";
+import { Kanban } from "@/components/Kanban";
+import { NotesButton } from "@/components/ProspectStatus";
+import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
 import { fallbackApproach } from "@/lib/prospects/approach";
 import { STATUSES, STATUS_BY_KEY, SOURCE_LABEL } from "@/lib/prospects/taxonomy";
 import { fmtDate, relativeDay } from "@/lib/format";
@@ -11,7 +14,7 @@ import { ApproachButton, StatusSelect } from "./RowActions";
 
 export const dynamic = "force-dynamic";
 
-type Search = { liste?: string; statut?: string; ordre?: string; q?: string };
+type Search = { liste?: string; statut?: string; ordre?: string; q?: string; email?: string; tel?: string; vue?: string };
 
 export default async function Prospects({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
@@ -21,10 +24,13 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
   const list = lists.find((l) => l.id === sp.liste);
   const status = STATUSES.some((s) => s.key === sp.statut) ? sp.statut : undefined;
   const order = sp.ordre === "asc" ? "asc" : "desc";
-  const rows = lists.length ? await listOfferRows(v.workspace.id, { watchlistId: list?.id, status, q: sp.q, order }) : [];
+  const email = parsePresence(sp.email);
+  const tel = parsePresence(sp.tel);
+  const view = sp.vue === "kanban" ? "kanban" : "liste";
+  const rows = lists.length ? await listOfferRows(v.workspace.id, { watchlistId: list?.id, status: view === "kanban" ? undefined : status, q: sp.q, order, email, tel }) : [];
   const lastRun = lists.map((l) => l.last_run_at).filter(Boolean).sort().at(-1) ?? null;
   const lastError = lists.find((l) => l.last_error)?.last_error;
-  const filtered = !!(list || status || sp.q);
+  const filtered = !!(list || status || sp.q || email || tel);
 
   return (
     <>
@@ -32,11 +38,15 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
         title="Prospects - Recrutement"
         subtitle={`Personnes à appeler dans les entreprises qui recrutent sur des postes que FLUGIA peut prendre en charge${lastRun ? ` · mis à jour ${relativeDay(lastRun).toLowerCase()}` : ""}`}
       >
+        {lists.length > 0 && <ViewToggle base="/prospects" params={sp} view={view} />}
         {lists.length > 0 && (
-          <form role="search" className="w-full sm:w-auto">
+          <form role="search" className="min-w-0 flex-1 sm:w-auto sm:flex-none">
             {status && <input type="hidden" name="statut" value={status} />}
             {list && <input type="hidden" name="liste" value={list.id} />}
             {order === "asc" && <input type="hidden" name="ordre" value="asc" />}
+            {email && <input type="hidden" name="email" value={email} />}
+            {tel && <input type="hidden" name="tel" value={tel} />}
+            {view === "kanban" && <input type="hidden" name="vue" value="kanban" />}
             <input name="q" type="search" defaultValue={sp.q ?? ""} placeholder="Entreprise, poste ou contact…" aria-label="Rechercher" className="input h-9 w-full rounded-full py-0 sm:w-64" />
           </form>
         )}
@@ -63,10 +73,11 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
         <>
           <form className="mb-4 flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1">
             {sp.q && <input type="hidden" name="q" value={sp.q} />}
-            <select name="statut" defaultValue={status ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Statut">
+            {view === "kanban" && <input type="hidden" name="vue" value="kanban" />}
+            {view === "liste" && <select name="statut" defaultValue={status ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Statut">
               <option value="">Tous les statuts</option>
               {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>
+            </select>}
             <select name="liste" defaultValue={list?.id ?? ""} className="input h-9 w-auto shrink-0 py-0" aria-label="Liste">
               <option value="">Toutes les listes</option>
               {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.active ? "" : " (en pause)"}</option>)}
@@ -75,10 +86,15 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
               <option value="desc">Plus récentes d&apos;abord</option>
               <option value="asc">Plus anciennes d&apos;abord</option>
             </select>
+            <ContactFilters email={email} tel={tel} />
             <button className="btn btn-ghost h-9 shrink-0 py-0">Filtrer</button>
-            {filtered && <Link href="/prospects" className="shrink-0 text-sm text-muted hover:text-cta">Réinitialiser</Link>}
+            {filtered && <Link href={view === "kanban" ? "/prospects?vue=kanban" : "/prospects"} className="shrink-0 text-sm text-muted hover:text-cta">Réinitialiser</Link>}
             <span className="ml-auto shrink-0 pl-2 text-sm text-muted">{rows.length} offre{rows.length > 1 ? "s" : ""}{sp.q ? ` pour « ${sp.q} »` : ""}</span>
           </form>
+
+          {view === "kanban" ? (
+            <RecruitmentKanban rows={rows} listName={listName} />
+          ) : (
 
           <div className="card overflow-hidden">
             <div className="hidden grid-cols-[1.4fr_1.6fr_1.2fr_0.8fr_0.8fr_16px] gap-4 border-b border-line bg-softer px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted md:grid">
@@ -159,6 +175,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
 
                     <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
                       {!isDemo && <StatusSelect companyId={c.id} status={c.status} />}
+                      {!isDemo && <NotesButton source="recrutement" id={c.id} name={c.name} className="btn btn-ghost" />}
                       <Link href={`/prospects/${c.id}`} className="btn btn-ghost">Fiche entreprise et historique</Link>
                     </div>
                   </div>
@@ -166,10 +183,45 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
               );
             })}
           </div>
+          )}
         </>
       )}
     </>
   );
+}
+
+/** Kanban Recrutement : une carte par entreprise (le statut est porté par l'entreprise), avec ses offres et ses contacts. */
+function RecruitmentKanban({ rows, listName }: { rows: OfferRow[]; listName: Record<string, string> }) {
+  const byCompany = new Map<string, OfferRow[]>();
+  for (const r of rows) byCompany.set(r.company.id, [...(byCompany.get(r.company.id) ?? []), r]);
+  const counts: Record<string, number> = {};
+  const cards = [...byCompany.values()].map((offers) => {
+    const { company: c, contacts } = offers[0];
+    counts[c.status] = (counts[c.status] ?? 0) + 1;
+    const emails = contacts.filter((x) => x.email).length;
+    const phones = contacts.filter((x) => x.phone || x.mobile).length;
+    const lists = [...new Set(offers.flatMap((o) => o.offer.watchlist_ids.map((id) => listName[id]).filter(Boolean)))];
+    return {
+      id: c.id,
+      name: c.name,
+      status: c.status,
+      node: (
+        <>
+          <Link href={`/prospects/${c.id}`} className="font-semibold hover:text-cta" draggable={false}>{c.name}</Link>
+          <div className="mt-0.5 line-clamp-2 text-xs text-ink-2">
+            {offers[0].offer.title}
+            {offers.length > 1 && <span className="text-muted"> · +{offers.length - 1} offre{offers.length > 2 ? "s" : ""}</span>}
+          </div>
+          {lists.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{lists.map((n) => <span key={n} className="chip bg-soft text-ink-2">{n}</span>)}</div>}
+          <div className="mt-1.5 text-xs text-muted">
+            {contacts.length ? `${contacts.length} contact${contacts.length > 1 ? "s" : ""} · ${emails} e-mail${emails > 1 ? "s" : ""} · ${phones} tél.` : "Contact à trouver"}
+          </div>
+        </>
+      ),
+    };
+  });
+  if (!cards.length) return <p className="card p-8 text-center text-sm text-muted">Aucun prospect ne correspond à ces filtres.</p>;
+  return <Kanban kind="recrutement" cards={cards} counts={counts} perColumn={Number.MAX_SAFE_INTEGER} />;
 }
 
 function ContactRow({ c, companyId }: { c: ProspectContact; companyId: string }) {

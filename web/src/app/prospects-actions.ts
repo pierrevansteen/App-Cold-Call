@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/data";
 import { isDemo, supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
 import { FLUGIA_ROLES } from "@/lib/prospects/roles";
-import { ACTIVITY_KINDS, COUNTRIES, INDUSTRIES, LANGUAGES, SIZES, STATUSES } from "@/lib/prospects/taxonomy";
+import { ACTIVITY_KINDS, COUNTRIES, INDUSTRIES, LANGUAGES, SIZES, STATUSES, REQUIRED_FEEDBACK } from "@/lib/prospects/taxonomy";
 import { findRecruiters, revealContact } from "@/lib/prospects/lusha";
 import { bumpJoobleUsage, franceTravailToken, isJoobleCountry, joobleRequest, parseJoobleKeys, type JoobleUsage } from "@/lib/prospects/sources";
 import { odooConnected, publishProspectToOdoo } from "@/lib/integrations/odoo";
@@ -67,9 +67,10 @@ export async function deleteWatchlist(id: string) {
 
 // ───────────── Entreprises ─────────────
 
+/** Changement de statut simple. « Démo » et « Perdu » passent par changeProspectStatus (signal / objection obligatoire). */
 export async function setCompanyStatus(id: string, status: string) {
   await viewer();
-  if (!STATUSES.some((s) => s.key === status)) return;
+  if (!STATUSES.some((s) => s.key === status) || REQUIRED_FEEDBACK[status]) return;
   await (await supabaseServer()).from("prospect_companies").update({ status }).eq("id", id);
   revalidatePath(`/prospects/${id}`);
   revalidatePath("/prospects");
@@ -180,9 +181,10 @@ export async function addActivity(companyId: string, _prev: Result, form: FormDa
     });
     if (error) return { error: error.message };
 
-    // Le statut avance tout seul : une première action fait passer « Nouveau » à « Contacté », un RDV à « RDV fixé ».
+    // Le statut avance tout seul : une première action fait passer « Nouveau » à « Contacté ».
+    // (Plus de passage automatique en « Démo » : il exige un signal d'achat, choisi à la main.)
     const { data: co } = await sb.from("prospect_companies").select("status,odoo_synced_at").eq("id", companyId).single();
-    const next = kind === "meeting" ? "meeting" : kind !== "note" && (co?.status === "new" || co?.status === "todo") ? "contacted" : null;
+    const next = kind !== "note" && (co?.status === "new" || co?.status === "todo") ? "contacted" : null;
     if (next && co?.status !== next) await sb.from("prospect_companies").update({ status: next }).eq("id", companyId);
 
     // Déjà publiée dans Odoo : la note y part aussi

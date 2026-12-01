@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { NotesPanel } from "@/components/ProspectStatus";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/PageHeader";
 import { getViewer, listMembers } from "@/lib/data";
@@ -97,6 +98,11 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
           <section className="card p-5">
             <h2 className="mb-3 font-bold">Nouvelle action</h2>
             <ActivityForm companyId={c.id} contacts={contacts.map((x) => ({ id: x.id, full_name: x.full_name }))} />
+          </section>
+          <section className="card p-5">
+            <h2 className="font-bold">Signaux d&apos;achat, objections et commentaires</h2>
+            <p className="mt-0.5 text-xs text-muted">À ajouter à tout moment. Un signal d&apos;achat est demandé pour passer en « Démo », une objection pour « Perdu ».</p>
+            <NotesPanel source="recrutement" id={c.id} />
           </section>
           <section className="card p-5">
             <h2 className="font-bold">Historique</h2>
