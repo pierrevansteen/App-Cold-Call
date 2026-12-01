@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { enrichPending, runMapsList, type MapsList } from "@/lib/prospects/maps/engine";
+import { discoverExhaustedLists, enrichPending, runMapsList, type MapsList } from "@/lib/prospects/maps/engine";
 
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";
@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 /**
  * Tâche planifiée Vercel (vercel.json, chaque nuit) :
  * - relance les listes Maps actives dont la dernière recherche date de 7 jours ou plus (10 au maximum par nuit) ;
- * - complète ensuite les établissements sans téléphone ou e-mail (site web, puis Google Places) dans le temps restant.
+ * - complète ensuite les établissements sans téléphone ou e-mail (site web, puis Google Places) dans le temps restant ;
+ * - enfin, pour les zones épuisées, cherche dans Google Places les établissements absents d'OpenStreetMap (quota gratuit).
  */
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -41,11 +42,15 @@ export async function GET(req: Request) {
   const { data: pending } = await db.from("maps_prospects").select("workspace_id").eq("enrich_status", "pending").limit(1000);
   for (const p of pending ?? []) workspaces.add(p.workspace_id);
 
-  const enrich: { ws: string; enriched: number }[] = [];
+  const { data: discoveryWs } = await db.from("maps_lists").select("workspace_id").eq("active", true).eq("google_discovery", true);
+  for (const d of discoveryWs ?? []) workspaces.add(d.workspace_id);
+
+  const enrich: { ws: string; enriched: number; discovered: number }[] = [];
   for (const ws of workspaces) {
-    if (Date.now() - started > 270_000) break;
-    const r = await enrichPending(ws, { deadline: started + 280_000, googleBudget: 300 }, db);
-    enrich.push({ ws, enriched: r.enriched });
+    if (Date.now() - started > 260_000) break;
+    const r = await enrichPending(ws, { deadline: started + 250_000 }, db);
+    const d = await discoverExhaustedLists(ws, { deadline: started + 285_000 }, db);
+    enrich.push({ ws, enriched: r.enriched, discovered: d.discovered });
   }
   return Response.json({ results, enrich });
 }

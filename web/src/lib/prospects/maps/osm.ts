@@ -58,7 +58,10 @@ export async function overpass(query: string, customEndpoint?: string | null): P
           continue;
         }
         if (!res.ok) throw new Error(`Overpass ${res.status}`);
-        return (await res.json()).elements as OsmElement[];
+        const json = (await res.json()) as { elements?: OsmElement[]; remark?: string };
+        // Overpass répond 200 avec une remarque quand la requête a été coupée (délai, mémoire) : résultat incomplet
+        if (json.remark && /runtime error|timed out|out of memory/i.test(json.remark)) throw new Error(`Overpass : ${json.remark.slice(0, 160)}`);
+        return json.elements ?? [];
       } catch (e) {
         lastErr = e;
       }

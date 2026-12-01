@@ -30,7 +30,7 @@ export interface GooglePlace {
   lon: number | null;
 }
 
-async function searchText(apiKey: string, body: Record<string, unknown>): Promise<GooglePlace[]> {
+async function searchPage(apiKey: string, body: Record<string, unknown>): Promise<{ places: GooglePlace[]; next: string | null }> {
   const res = await fetch(BASE, {
     method: "POST",
     headers: {
@@ -41,9 +41,11 @@ async function searchText(apiKey: string, body: Record<string, unknown>): Promis
     body: JSON.stringify({ languageCode: "fr", ...body }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message ?? `Google Places ${res.status}`);
-  return ((data.places ?? []) as RawPlace[]).map(toPlace);
+  if (!res.ok) throw new Error(`Google Places : ${data?.error?.message ?? `erreur ${res.status}`}`);
+  return { places: ((data.places ?? []) as RawPlace[]).map(toPlace), next: (data.nextPageToken as string | undefined) ?? null };
 }
+
+const searchText = async (apiKey: string, body: Record<string, unknown>) => (await searchPage(apiKey, body)).places;
 
 interface RawPlace {
   id: string;
@@ -89,18 +91,27 @@ export async function findPlace(
   return similar(place.name, q.name) ? place : null;
 }
 
-/** Découverte : établissements d'une catégorie dans une commune (max 60 par requête chez Google). */
+/**
+ * Découverte : établissements d'une catégorie dans une zone. Google renvoie 20 lieux par page et 3 pages au maximum.
+ * `take()` est appelé avant chaque page (1 requête facturable) : il renvoie false quand le quota est atteint.
+ */
 export async function discoverPlaces(
   apiKey: string,
-  q: { query: string; includedType?: string; regionCode: string }
+  q: { query: string; includedType?: string; regionCode: string },
+  take: () => boolean,
 ): Promise<GooglePlace[]> {
-  const body: Record<string, unknown> = {
-    textQuery: q.query,
-    regionCode: q.regionCode.toUpperCase(),
-    pageSize: 20,
-  };
+  const body: Record<string, unknown> = { textQuery: q.query, regionCode: q.regionCode.toUpperCase(), pageSize: 20 };
   if (q.includedType) body.includedType = q.includedType;
-  return searchText(apiKey, body);
+  const out: GooglePlace[] = [];
+  let token: string | null = null;
+  for (let page = 0; page < 3; page++) {
+    if (!take()) break;
+    const r: { places: GooglePlace[]; next: string | null } = await searchPage(apiKey, token ? { ...body, pageToken: token } : body);
+    out.push(...r.places);
+    token = r.next;
+    if (!token) break;
+  }
+  return out;
 }
 
 export async function testGoogleKey(apiKey: string) {

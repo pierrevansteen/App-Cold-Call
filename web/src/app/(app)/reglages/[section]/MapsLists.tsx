@@ -23,7 +23,7 @@ export async function MapsLists({ wsId, lists, sp }: { wsId: string; lists: Maps
         </p>
       </section>
       {sp.maps === "ok" && <p className="rounded-xl bg-good-bg p-3 text-sm text-good">Liste Maps enregistrée. La recherche tourne en arrière-plan : les établissements arrivent dans Prospects - Maps d&apos;ici quelques minutes.</p>}
-      {showForm && <MapsListForm key={editing?.id ?? "new"} initial={editing} googleConnected={!!sources?.google} osmConnected={!!sources?.osm} />}
+      {showForm && <MapsListForm key={editing?.id ?? "new"} initial={editing} googleConnected={!!sources?.google} />}
 
       {lists.map((l) => (
         <section key={l.id} className={`card p-5 ${l.active ? "" : "opacity-70"}`}>

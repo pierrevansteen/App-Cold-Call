@@ -199,7 +199,7 @@ async function Integrations({ wsId, admin, status }: { wsId: string; admin: bool
       </div>
     </Card>
     <Card title="Prospection" desc="Sources des offres d'emploi et des coordonnées des recruteurs pour la page Prospects.">
-      <ProspectSources connected={list.map((i) => i.provider)} admin={admin && !isDemo} jooble={jooble} osm={maps.osm} />
+      <ProspectSources connected={list.map((i) => i.provider)} admin={admin && !isDemo} jooble={jooble} maps={maps} />
     </Card>
     </>
   );
