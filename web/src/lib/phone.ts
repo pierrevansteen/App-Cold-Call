@@ -1,0 +1,44 @@
+/**
+ * Type d'un numéro de téléphone (mobile / fixe) selon les plans de numérotation officiels.
+ * Pays couverts : France, Belgique, Suisse, Luxembourg. Autres pays ou numéros spéciaux (0800, 08…) : « autre ».
+ *
+ * ⚠️ La même logique existe côté base (fonction SQL public.phone_kind, migration 0015) pour filtrer
+ * les prospects Maps : toute modification ici doit y être reportée (tests/phone.test.ts liste les cas).
+ */
+export type PhoneKind = "mobile" | "fixe" | "autre";
+
+const CC: Record<string, string> = { fr: "33", be: "32", ch: "41", lu: "352" };
+
+/** Numéro au format international sans « + » (ex. 33612345678), ou null s'il est illisible. */
+export function toInternational(raw: string | null | undefined, country?: string | null): string | null {
+  if (!raw) return null;
+  let s = raw.split(/[;,/]| ou /i)[0].replace(/\(0\)/g, "").trim();
+  const plus = s.startsWith("+");
+  s = s.replace(/\D/g, "");
+  if (!s) return null;
+  if (plus) return s;
+  if (s.startsWith("00")) return s.slice(2);
+  const cc = CC[(country ?? "").toLowerCase()];
+  if (!cc) return null;
+  if (cc === "352") return s.startsWith("352") && s.length > 9 ? s : `352${s}`; // pas de 0 national au Luxembourg
+  return s.startsWith("0") ? `${cc}${s.slice(1)}` : null;
+}
+
+export function phoneKind(raw: string | null | undefined, country?: string | null): PhoneKind | null {
+  const n = toInternational(raw, country);
+  if (!n) return null;
+  const rule = (cc: string, mobile: RegExp, fixe: RegExp): PhoneKind | undefined => {
+    if (!n.startsWith(cc)) return undefined;
+    const nsn = n.slice(cc.length);
+    return mobile.test(nsn) ? "mobile" : fixe.test(nsn) ? "fixe" : "autre";
+  };
+  return (
+    rule("33", /^[67]\d{8}$/, /^[1-59]\d{8}$/) ?? // France : 06 / 07 mobiles ; 01-05, 09 fixes
+    rule("352", /^6[2679][18]\d{6}$/, /^[2-57-9]\d{3,9}$/) ?? // Luxembourg : 621, 628, 661, 668, 671, 678, 691, 698
+    rule("32", /^4[5-9]\d{7}$/, /^[1-9]\d{7}$/) ?? // Belgique : 04XX XX XX XX mobile (9 chiffres), fixes sur 8
+    rule("41", /^7[5-9]\d{7}$/, /^(?:[2-6]\d|81|91)\d{7}$/) ?? // Suisse : 075-079 mobiles
+    "autre"
+  );
+}
+
+export const PHONE_KIND_LABEL: Record<PhoneKind, string> = { mobile: "Mobile", fixe: "Fixe", autre: "Autre" };

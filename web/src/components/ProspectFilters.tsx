@@ -14,6 +14,8 @@ export function ContactFilters({ email, tel }: { email?: string; tel?: string })
         <option value="">Téléphone : tous</option>
         <option value="avec">Contact a un téléphone</option>
         <option value="sans">Contact n&apos;a pas de téléphone</option>
+        <option value="mobile">Contact a un mobile</option>
+        <option value="fixe">Contact a un fixe</option>
       </select>
     </>
   );

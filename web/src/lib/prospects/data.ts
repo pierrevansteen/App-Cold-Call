@@ -1,4 +1,5 @@
 import "server-only";
+import { phoneKind } from "../phone";
 import { isDemo, supabaseServer } from "../supabase/server";
 import type { Watchlist } from "./filter";
 
@@ -130,7 +131,7 @@ export interface OfferRow {
 /** Liste « à appeler » : une ligne par offre, avec l'entreprise, son statut et ses contacts. */
 export async function listOfferRows(
   wsId: string,
-  opts: { watchlistId?: string; status?: string; q?: string; order?: "asc" | "desc"; email?: Presence; tel?: Presence } = {},
+  opts: { watchlistId?: string; status?: string; q?: string; order?: "asc" | "desc"; email?: Presence; tel?: PhoneFilter } = {},
 ): Promise<OfferRow[]> {
   if (isDemo) return [];
   const sb = await supabaseServer();
@@ -167,12 +168,21 @@ export async function listOfferRows(
     .filter((r) => !opts.status || r.company.status === opts.status)
     .filter((r) => !needle || r.company.name.toLowerCase().includes(needle) || r.offer.title.toLowerCase().includes(needle) || r.contacts.some((c) => c.full_name.toLowerCase().includes(needle)))
     .filter((r) => matchesPresence(opts.email, r.contacts.some((c) => !!c.email?.trim())))
-    .filter((r) => matchesPresence(opts.tel, r.contacts.some((c) => !!(c.phone?.trim() || c.mobile?.trim()))));
+    .filter((r) => {
+      if (opts.tel === "mobile" || opts.tel === "fixe") {
+        const country = r.company.country ?? r.offer.country;
+        return r.contacts.some((c) => [c.mobile, c.phone].some((n) => phoneKind(n, country) === opts.tel));
+      }
+      return matchesPresence(opts.tel, r.contacts.some((c) => !!(c.phone?.trim() || c.mobile?.trim())));
+    });
 }
 
 /** Filtre « a un e-mail / n'a pas d'e-mail » (idem téléphone) ; undefined = pas de filtre. */
 export type Presence = "avec" | "sans";
 export const parsePresence = (v?: string): Presence | undefined => (v === "avec" || v === "sans" ? v : undefined);
+/** Filtre téléphone : présence, ou type de numéro (mobile / fixe). */
+export type PhoneFilter = Presence | "mobile" | "fixe";
+export const parsePhoneFilter = (v?: string): PhoneFilter | undefined => (v === "mobile" || v === "fixe" ? v : parsePresence(v));
 const matchesPresence = (want: Presence | undefined, has: boolean) => !want || (want === "avec" ? has : !has);
 
 export async function getProspect(id: string) {

@@ -72,6 +72,8 @@ export interface Viewer {
   role: Role;
   workspace: Workspace;
   workspaces: Pick<Workspace, "id" | "name">[];
+  /** Numéro WhatsApp connecté par l'utilisateur (« +32470123456 »), ou null. */
+  whatsapp: string | null;
 }
 
 /** Type d'appel réservé : seuls ces appels alimentent les analytics commerciales. */

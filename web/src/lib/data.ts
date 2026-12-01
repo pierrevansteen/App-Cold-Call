@@ -31,6 +31,7 @@ export async function getViewer(): Promise<Viewer | null> {
       role: "owner",
       workspace: { id: "demo", name: d.wsName, logo_url: null, plan: "trial", trial_calls_limit: 10, subscription_status: null },
       workspaces: [{ id: "demo", name: d.wsName }],
+      whatsapp: null,
     };
   }
   const sb = await supabaseServer();
@@ -44,12 +45,13 @@ export async function getViewer(): Promise<Viewer | null> {
   const { cookies } = await import("next/headers");
   const current = (await cookies()).get("ws")?.value;
   const m = memberships.find((x) => (x.workspaces as unknown as { id: string }).id === current) ?? memberships[0];
-  const { data: profile } = await sb.from("profiles").select("full_name").eq("user_id", auth.user.id).single();
+  const { data: profile } = await sb.from("profiles").select("full_name,whatsapp_number").eq("user_id", auth.user.id).single();
   return {
     user_id: auth.user.id,
     full_name: profile?.full_name ?? auth.user.email ?? "",
     email: auth.user.email ?? "",
     role: m.role,
+    whatsapp: (profile?.whatsapp_number as string | null | undefined) ?? null,
     workspace: m.workspaces as unknown as Viewer["workspace"],
     workspaces: memberships.map((x) => {
       const w = x.workspaces as unknown as { id: string; name: string };

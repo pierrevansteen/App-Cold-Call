@@ -6,6 +6,7 @@ import { saveAi, saveProfile, saveWorkspace } from "@/app/actions";
 import { AddUserForm, UserRowActions } from "./UserManager";
 import { OdooCard } from "./OdooForm";
 import { ProspectSources } from "./ProspectSources";
+import { WhatsappCard } from "./WhatsappCard";
 import { getJoobleStatus } from "@/lib/prospects/sources";
 import { getMapsSourceStatus } from "@/lib/prospects/maps/data";
 import { Watchlists } from "./Watchlists";
@@ -81,7 +82,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
           {section === "membres" && <Members wsId={v.workspace.id} owner={v.role === "owner"} me={v.user_id} />}
           {section === "ia" && <Ai wsId={v.workspace.id} admin={admin} />}
           {section === "listes" && <Watchlists wsId={v.workspace.id} sp={sp} />}
-          {section === "integrations" && <Integrations wsId={v.workspace.id} admin={admin} status={sp.ok ?? sp.erreur} />}
+          {section === "integrations" && <Integrations wsId={v.workspace.id} admin={admin} status={sp.ok ?? sp.erreur} whatsapp={v.whatsapp} />}
           {section === "facturation" && <Billing wsId={v.workspace.id} plan={v.workspace.plan} limit={v.workspace.trial_calls_limit} admin={admin} ok={!!sp.ok} />}
         </div>
       </div>
@@ -174,7 +175,7 @@ async function Ai({ wsId, admin }: { wsId: string; admin: boolean }) {
   );
 }
 
-async function Integrations({ wsId, admin, status }: { wsId: string; admin: boolean; status?: string }) {
+async function Integrations({ wsId, admin, status, whatsapp }: { wsId: string; admin: boolean; status?: string; whatsapp: string | null }) {
   const [list, jooble, maps] = await Promise.all([getIntegrations(wsId), isDemo ? [] : getJoobleStatus(wsId), getMapsSourceStatus(wsId)]);
   const hs = list.find((i) => i.provider === "hubspot");
   const odoo = list.find((i) => i.provider === "odoo");
@@ -198,6 +199,9 @@ async function Integrations({ wsId, admin, status }: { wsId: string; admin: bool
           </div>
         ))}
       </div>
+    </Card>
+    <Card title="WhatsApp" desc="Votre numéro personnel, utilisé par les boutons WhatsApp des prospects.">
+      <WhatsappCard number={whatsapp} disabled={isDemo} />
     </Card>
     <Card title="Prospection" desc="Sources des offres d'emploi et des coordonnées des recruteurs pour la page Prospects.">
       <ProspectSources connected={list.map((i) => i.provider)} admin={admin && !isDemo} jooble={jooble} maps={maps} />
