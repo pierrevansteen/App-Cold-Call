@@ -158,6 +158,65 @@ export async function setMapsProspectStatus(id: string, status: string) {
   revalidatePath("/prospects-maps");
 }
 
+/**
+ * Ajout manuel d'un établissement depuis « Prospects - Maps ».
+ * Refusé si un établissement de l'espace a déjà le même téléphone ou le même e-mail.
+ * Avec une liste et un site web, les coordonnées manquantes sont cherchées ensuite par le sourcing automatique.
+ */
+export async function addMapsProspect(_prev: Result, form: FormData): Promise<Result> {
+  try {
+    const v = await viewer();
+    if (isDemo) return { error: "Indisponible en mode démo." };
+    const val = (k: string, max = 200) => String(form.get(k) ?? "").trim().slice(0, max) || null;
+    const name = val("name", 160);
+    if (!name) return { error: "Indiquez le nom de la société." };
+    const phone = val("phone", 40);
+    const email = val("email", 160)?.toLowerCase() ?? null;
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Adresse e-mail invalide." };
+    if (phone && phone.replace(/\D/g, "").length < 6) return { error: "Numéro de téléphone invalide." };
+    const website = val("website", 200);
+    const country = String(form.get("country") ?? "");
+    const category = String(form.get("category") ?? "");
+    const status = String(form.get("status") ?? "new");
+    if (!STATUSES.some((s) => s.key === status) || REQUIRED_FEEDBACK[status]) return { error: "Statut invalide." };
+
+    const sb = await supabaseServer();
+    const listId = String(form.get("list_id") ?? "");
+    const { data: list } = listId ? await sb.from("maps_lists").select("id").eq("id", listId).eq("workspace_id", v.workspace.id).maybeSingle() : { data: null };
+    if (listId && !list) return { error: "Liste introuvable." };
+
+    // Doublon : même téléphone ou même e-mail dans l'espace
+    const dupBy = async (col: "email" | "phone", value: string | null) =>
+      value ? (await sb.from("maps_prospects").select("name").eq("workspace_id", v.workspace.id).ilike(col, value.replace(/[%_\\]/g, "\\$&")).limit(1).maybeSingle()).data : null;
+    const dup = (await dupBy("email", email)) ?? (await dupBy("phone", phone));
+    if (dup) return { error: `Ce contact existe déjà : ${dup.name}.` };
+
+    const missing = !phone || !email;
+    const { error } = await sb.from("maps_prospects").insert({
+      workspace_id: v.workspace.id,
+      list_ids: list ? [list.id] : [],
+      name,
+      category: category in MAPS_CATEGORIES ? category : null,
+      phone,
+      email,
+      website,
+      address: val("address"),
+      postcode: val("postcode", 20),
+      city: val("city", 80),
+      country: isMapsCountry(country) ? country : null,
+      status,
+      owner_id: v.user_id,
+      enrich_status: list && website && missing ? "pending" : "skipped",
+      details: { manual: true, added_by: v.user_id },
+    });
+    if (error) return { error: error.message };
+    revalidatePath("/prospects-maps");
+    return { ok: true, message: `${name} ajouté.` };
+  } catch (e) {
+    return { error: msg(e) };
+  }
+}
+
 // ───────────── Sources (Réglages › Intégrations) ─────────────
 
 async function admin() {

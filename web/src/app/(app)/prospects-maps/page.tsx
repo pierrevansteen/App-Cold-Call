@@ -13,7 +13,7 @@ import { MessageComposer } from "@/components/MessageComposer";
 import { NotesButton } from "@/components/ProspectStatus";
 import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
 import { relativeDay } from "@/lib/format";
-import { MapsRefreshButton, MapsStatusSelect } from "./MapsClient";
+import { AddMapsProspectButton, MapsRefreshButton, MapsStatusSelect } from "./MapsClient";
 
 export const dynamic = "force-dynamic";
 // « Mettre à jour maintenant » poursuit la recherche en arrière-plan après la réponse.
@@ -75,6 +75,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
           </form>
         )}
         {lists.length > 0 && !isDemo && <MapsRefreshButton />}
+        {lists.length > 0 && !isDemo && <AddMapsProspectButton lists={lists.map((l) => ({ id: l.id, name: l.name, country: l.country }))} defaultListId={list?.id} />}
       </PageHeader>
 
       {isDemo && <p className="mb-4 rounded-xl bg-warn-bg p-3 text-sm text-warn">La prospection Maps a besoin de la base de données : indisponible en mode démo.</p>}
