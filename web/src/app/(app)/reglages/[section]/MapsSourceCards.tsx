@@ -1,6 +1,8 @@
 "use client";
 import { useActionState, useState, useTransition } from "react";
-import { connectOsm, removeMapsSource, saveGooglePlaces } from "@/app/maps-actions";
+import { connectOsm, removeMapsSource, saveGooglePlaces, saveMapsConnector, saveMapsSourceOrder } from "@/app/maps-actions";
+import { CONNECTORS, DEFAULT_ORDER, DISCOVERY_LABEL, DISCOVERY_PROVIDERS, type ConnectorId, type DiscoveryProvider } from "@/lib/prospects/maps/connectors-meta";
+import { MAPS_COUNTRIES, type MapsCountry } from "@/lib/prospects/maps/zones";
 
 type Status = import("@/lib/prospects/maps/data").MapsSourceStatus;
 const when = (d: string | null) => (d ? new Date(d).toLocaleString("fr-BE", { dateStyle: "short", timeStyle: "short" }) : "");
@@ -60,7 +62,7 @@ export function GooglePlacesCard({ status, admin }: { status: Status["google"]; 
           <div className="font-semibold">Google Places</div>
           <div className="text-xs text-muted">
             Dernier recours des listes Maps : téléphone et site des établissements que ni OpenStreetMap ni leur site n&apos;ont donnés, puis établissements absents d&apos;OpenStreetMap. Prend aussi le relais si OpenStreetMap ne répond plus.
-            Plafonné à {status?.limit ?? 900} requêtes par mois pour rester dans la tranche gratuite de Google.
+            Plafonné à {status?.limit ?? 900} requêtes par mois pour rester dans la tranche gratuite de Google. Sa place dans la découverte se règle dans « Priorité des connecteurs ».
           </div>
           {status && (
             <p className={`mt-1 text-xs ${status.lastError ? "text-bad" : "text-muted"}`}>
@@ -96,6 +98,144 @@ export function GooglePlacesCard({ status, admin }: { status: Status["google"]; 
         </form>
       )}
       {state?.ok && <p className="mt-2 text-xs text-good">{state.message}</p>}
+    </div>
+  );
+}
+
+/** Connecteur Maps à clé API (offre gratuite), avec la consommation du mois. */
+export function ConnectorCard({ id, status, admin }: { id: ConnectorId; status: Status["connectors"][ConnectorId]; admin: boolean }) {
+  const def = CONNECTORS[id];
+  const [open, setOpen] = useState(false);
+  const [state, action, pending] = useActionState(saveMapsConnector, null);
+  const [removing, startRemove] = useTransition();
+  const on = !!status || !!state?.ok;
+  const failing = !!status?.lastError && (!status.lastOkAt || (status.lastErrorAt ?? "") > status.lastOkAt);
+  return (
+    <div className="rounded-2xl border border-line p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <div className="font-semibold">{def.label}</div>
+          <div className="text-xs text-muted">
+            {def.discovery ? "Découverte d'établissements Google Maps absents d'OpenStreetMap. " : ""}
+            {def.keyHelp} Plafonné à {def.monthly.toLocaleString("fr-FR")} {def.unit} par mois, étalés sur le mois ; la recherche reprend le 1er du mois suivant quand le quota est atteint.
+          </div>
+          {status && (
+            <p className={`mt-1 text-xs ${failing ? "text-bad" : "text-muted"}`}>
+              Ce mois-ci : {status.used.toLocaleString("fr-FR")} / {status.limit.toLocaleString("fr-FR")} {def.unit}.
+              {failing && ` Dernière erreur (${when(status.lastErrorAt)}) : ${status.lastError}`}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {on && <span className={`chip ${failing ? "bg-bad-bg text-bad" : "bg-good-bg text-good"}`}>{failing ? "En erreur" : "Connecté"}</span>}
+          {admin ? (
+            <>
+              <button onClick={() => setOpen(!open)} className={`btn ${on ? "btn-ghost" : "btn-primary"} shrink-0`}>{open ? "Fermer" : on ? "Changer la clé" : "Connecter"}</button>
+              {on && <button disabled={removing} onClick={() => confirm(`Déconnecter ${def.label} ?`) && startRemove(() => removeMapsSource(id))} className="text-xs text-muted hover:text-bad">Déconnecter</button>}
+            </>
+          ) : (
+            !on && <span className="chip shrink-0 bg-soft text-muted">Admin requis</span>
+          )}
+        </div>
+      </div>
+      {open && admin && (
+        <form action={action} className="mt-4 space-y-3">
+          <input type="hidden" name="connector" value={id} />
+          <label className="block space-y-1">
+            <span className="label">Clé API</span>
+            <input name="api_key" type="password" required autoComplete="off" className="input" />
+          </label>
+          <p className="text-xs text-muted">
+            Créez un compte gratuit, puis copiez la clé :{" "}
+            <a href={def.site} target="_blank" rel="noreferrer" className="text-cta underline">{def.site.replace(/^https:\/\//, "")}</a>
+          </p>
+          {state?.error && <p className="text-sm text-bad">{state.error}</p>}
+          <button disabled={pending} className="btn btn-primary">{pending ? "Vérification…" : "Tester et enregistrer"}</button>
+        </form>
+      )}
+      {state?.ok && <p className="mt-2 text-xs text-good">{state.message}</p>}
+    </div>
+  );
+}
+
+/** Ordre des connecteurs de découverte, pays par pays : le premier disponible fait chaque recherche. */
+export function SourcePriorityCard({ order, connected, admin }: { order: Status["order"]; connected: DiscoveryProvider[]; admin: boolean }) {
+  const [country, setCountry] = useState<MapsCountry>("ma");
+  const initial = (c: string) => {
+    const o = order[c];
+    return { list: o ?? DEFAULT_ORDER, off: o ? DISCOVERY_PROVIDERS.filter((p) => !o.includes(p)) : [] };
+  };
+  const [byCountry, setByCountry] = useState<Record<string, { list: DiscoveryProvider[]; off: DiscoveryProvider[] }>>({});
+  const cur = byCountry[country] ?? initial(country);
+  const all = [...cur.list, ...cur.off.filter((p) => !cur.list.includes(p))];
+  const [saving, startSave] = useTransition();
+  const [msg, setMsg] = useState<string | null>(null);
+  const update = (next: { list: DiscoveryProvider[]; off: DiscoveryProvider[] }) => {
+    setByCountry({ ...byCountry, [country]: next });
+    setMsg(null);
+  };
+  const move = (p: DiscoveryProvider, dir: -1 | 1) => {
+    const l = [...cur.list];
+    const i = l.indexOf(p);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= l.length) return;
+    [l[i], l[j]] = [l[j], l[i]];
+    update({ ...cur, list: l });
+  };
+  const toggle = (p: DiscoveryProvider) =>
+    cur.list.includes(p) ? update({ list: cur.list.filter((x) => x !== p), off: [...cur.off, p] }) : update({ list: [...cur.list, p], off: cur.off.filter((x) => x !== p) });
+  return (
+    <div className="rounded-2xl border border-line p-4">
+      <div className="font-semibold">Priorité des connecteurs par pays</div>
+      <p className="text-xs text-muted">
+        Quand OpenStreetMap a tout donné, chaque recherche (zone × catégorie) est faite par le premier connecteur connecté qui a encore du quota, dans cet ordre.
+        Décochez un connecteur pour ne pas l&apos;utiliser dans ce pays. Une liste peut aussi imposer son connecteur prioritaire (Réglages › Listes).
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {(Object.keys(MAPS_COUNTRIES) as MapsCountry[]).map((c) => (
+          <button key={c} type="button" onClick={() => setCountry(c)} className={`chip border px-3 py-1.5 text-sm ${country === c ? "border-cta bg-soft text-cta" : "border-line bg-white text-ink-2"}`}>
+            {MAPS_COUNTRIES[c].label}
+            {order[c] ? " •" : ""}
+          </button>
+        ))}
+      </div>
+      <ol className="mt-3 space-y-1.5">
+        {all.map((p) => {
+          const on = cur.list.includes(p);
+          const rank = cur.list.indexOf(p);
+          return (
+            <li key={p} className={`flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm ${on ? "" : "opacity-60"}`}>
+              <input type="checkbox" checked={on} disabled={!admin} onChange={() => toggle(p)} aria-label={`Utiliser ${DISCOVERY_LABEL[p]}`} />
+              <span className="w-5 text-muted">{on ? rank + 1 : "–"}</span>
+              <span className="flex-1 font-medium">{DISCOVERY_LABEL[p]}</span>
+              {!connected.includes(p) && <span className="chip bg-soft text-muted">non connecté</span>}
+              {admin && on && (
+                <>
+                  <button type="button" onClick={() => move(p, -1)} disabled={rank === 0} className="px-1 text-muted hover:text-cta disabled:opacity-30" aria-label="Monter">↑</button>
+                  <button type="button" onClick={() => move(p, 1)} disabled={rank === cur.list.length - 1} className="px-1 text-muted hover:text-cta disabled:opacity-30" aria-label="Descendre">↓</button>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {admin && (
+        <div className="mt-3 flex items-center gap-3">
+          <button
+            disabled={saving}
+            onClick={() =>
+              startSave(async () => {
+                const r = await saveMapsSourceOrder(country, cur.list);
+                setMsg(r?.error ?? `Ordre enregistré pour : ${MAPS_COUNTRIES[country].label}.`);
+              })
+            }
+            className="btn btn-primary"
+          >
+            {saving ? "Enregistrement…" : `Enregistrer pour ${MAPS_COUNTRIES[country].label}`}
+          </button>
+          {msg && <span className="text-xs text-muted">{msg}</span>}
+        </div>
+      )}
     </div>
   );
 }

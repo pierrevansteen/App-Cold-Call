@@ -12,6 +12,7 @@ import { autoSourceWorkspace, runMapsList, type MapsList } from "@/lib/prospects
 import { testOsmConnection } from "@/lib/prospects/maps/osm";
 import { testGoogleKey } from "@/lib/prospects/maps/google";
 import { isContactCountry, isMapsOrigin } from "@/lib/prospects/maps/origins";
+import { CONNECTORS, isDiscoveryProvider, testConnector, type ConnectorId, type DiscoveryProvider } from "@/lib/prospects/maps/connectors";
 
 type Result = { ok?: boolean; error?: string; message?: string } | null;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -74,6 +75,7 @@ function parseList(form: FormData) {
       enrich_website: form.get("enrich_website") === "on",
       enrich_google: form.get("enrich_google") === "on",
       google_discovery: form.get("google_discovery") === "on",
+      source_first: isDiscoveryProvider(String(form.get("source_first") ?? "")) ? String(form.get("source_first")) : null,
     },
   } as const;
 }
@@ -272,7 +274,48 @@ export async function saveGooglePlaces(_prev: Result, form: FormData): Promise<R
   }
 }
 
-export async function removeMapsSource(provider: "osm" | "google_places") {
+/** Connecteur Maps (SerpApi, Bright Data, GMaps Extractor, Octoparse, Crawl Brulee) : clé testée puis enregistrée. */
+export async function saveMapsConnector(_prev: Result, form: FormData): Promise<Result> {
+  try {
+    const v = await admin();
+    const id = String(form.get("connector") ?? "") as ConnectorId;
+    if (!(id in CONNECTORS)) return { error: "Connecteur inconnu." };
+    const key = String(form.get("api_key") ?? "").trim();
+    if (key.length < 8) return { error: "Clé API requise." };
+    const message = await testConnector(id, key).catch((e) => {
+      throw new Error(`${CONNECTORS[id].label} refuse la clé : ${msg(e)}`);
+    });
+    // Le compteur du mois est conservé si on remplace la clé
+    const { data: prev } = await supabaseAdmin().from("integrations").select("config").eq("workspace_id", v.workspace.id).eq("provider", id).maybeSingle();
+    await supabaseAdmin()
+      .from("integrations")
+      .upsert({ workspace_id: v.workspace.id, provider: id, access_token: key, account_label: CONNECTORS[id].label, connected_by: v.user_id, config: { ...((prev?.config as object) ?? {}), testedAt: new Date().toISOString(), last_error: null } });
+    revalidatePath("/reglages/integrations");
+    return { ok: true, message };
+  } catch (e) {
+    return { error: msg(e) };
+  }
+}
+
+/** Ordre des connecteurs de découverte pour un pays (les connecteurs absents de la liste ne servent pas pour ce pays). */
+export async function saveMapsSourceOrder(country: string, order: string[]): Promise<Result> {
+  try {
+    const v = await admin();
+    if (!isMapsCountry(country)) return { error: "Pays inconnu." };
+    const clean = [...new Set(order)].filter(isDiscoveryProvider) as DiscoveryProvider[];
+    const sb = supabaseAdmin();
+    const { data } = await sb.from("maps_settings").select("source_order").eq("workspace_id", v.workspace.id).maybeSingle();
+    const source_order = { ...((data?.source_order as Record<string, string[]>) ?? {}), [country]: clean };
+    const { error } = await sb.from("maps_settings").upsert({ workspace_id: v.workspace.id, source_order, updated_at: new Date().toISOString() });
+    if (error) return { error: error.message };
+    revalidatePath("/reglages/integrations");
+    return { ok: true };
+  } catch (e) {
+    return { error: msg(e) };
+  }
+}
+
+export async function removeMapsSource(provider: "osm" | "google_places" | ConnectorId) {
   const v = await admin();
   await supabaseAdmin().from("integrations").delete().eq("workspace_id", v.workspace.id).eq("provider", provider);
   revalidatePath("/reglages/integrations");

@@ -9,7 +9,9 @@
 //
 // Quotas :
 // - OpenStreetMap : requêtes Overpass une à une avec une pause, géocodage Nominatim à 1 requête / seconde ;
-// - Google Places : plafond mensuel GOOGLE_MONTHLY_LIMIT, partagé par tout l'espace (enrichissement + découverte).
+// - Google Places : plafond mensuel GOOGLE_MONTHLY_LIMIT, partagé par tout l'espace (enrichissement + découverte) ;
+// - autres connecteurs : plafond de leur offre gratuite (CONNECTORS[].monthly), étalé sur les jours restants du mois.
+//   Quand le quota est atteint, la recherche s'arrête où elle en est et reprend le mois suivant (état dans maps_lists.discovery_state).
 // Une source en panne est signalée (cloche de notifications) et n'arrête jamais les autres.
 
 import "server-only";
@@ -19,6 +21,25 @@ import { MAPS_CATEGORIES, categoryFromOsmTags } from "./categories";
 import { overpass, osmFields, resolveCityArea, normalizePhone } from "./osm";
 import { findContactOnWebsite } from "./website";
 import { findPlace, discoverPlaces, type GooglePlace } from "./google";
+import {
+  CONNECTORS,
+  DEFAULT_ORDER,
+  DISCOVERY_LABEL,
+  dailyAllowance,
+  isDiscoveryProvider,
+  brightdataCollect,
+  brightdataTrigger,
+  crawlbruleeHtml,
+  gmapsExtractorPage,
+  octoparseCollect,
+  octoparseTrigger,
+  serpapiPage,
+  OCTOPARSE_MAX_ROWS,
+  type ConnectorId,
+  type DiscoveryProvider,
+  type Search,
+} from "./connectors";
+import { MAPS_COUNTRIES } from "./zones";
 import { zoneCodes, zoneLabel, zoneSelector, ZONES, type MapsCountry } from "./zones";
 
 type SB = ReturnType<typeof supabaseAdmin>;
@@ -39,6 +60,15 @@ export interface MapsList {
   priority?: number;
   completed_at?: string | null;
   active?: boolean;
+  source_first?: string | null;
+  discovery_state?: DiscoveryState | null;
+}
+
+/** Avancement de la découverte d'une liste, conservé d'une exécution (et d'un mois) à l'autre. */
+interface DiscoveryState {
+  run?: string; // last_run_at de la recherche OpenStreetMap concernée
+  done?: Record<string, string>; // « zone|catégorie » → connecteur qui l'a traitée
+  jobs?: Record<string, { p: DiscoveryProvider; id: string; at: string; reserved: number }>; // collectes asynchrones en cours
 }
 
 const MAX_PER_RUN = 5000; // garde-fou par exécution de liste
@@ -60,7 +90,7 @@ async function getIntegration(db: SB, workspaceId: string, provider: string) {
 }
 
 /** Enregistre l'état d'une source (dernière erreur, dernier succès) sans toucher au reste de sa configuration. */
-async function setSourceHealth(db: SB, workspaceId: string, provider: "osm" | "google_places", error: string | null) {
+async function setSourceHealth(db: SB, workspaceId: string, provider: string, error: string | null) {
   const row = await getIntegration(db, workspaceId, provider);
   const config = { ...(row?.config ?? {}), last_error: error, ...(error ? { last_error_at: new Date().toISOString() } : { last_ok_at: new Date().toISOString() }) };
   if (row) await db.from("integrations").update({ config }).eq("workspace_id", workspaceId).eq("provider", provider);
@@ -129,6 +159,100 @@ export class GoogleBudget {
   }
 }
 
+// ───────────── Quota des connecteurs (offres gratuites) ─────────────
+
+const day = () => new Date().toISOString().slice(0, 10);
+function daysLeftInMonth() {
+  const d = new Date();
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  return last - d.getUTCDate() + 1;
+}
+
+/**
+ * Compteur mensuel d'un connecteur, étalé sur le mois : chaque jour, au plus (reste du mois ÷ jours restants).
+ * Ce qui n'est pas utilisé un jour reste disponible les jours suivants ; le compteur repart à zéro le 1er.
+ */
+export class ConnectorBudget {
+  private used: number;
+  private today: number;
+  private failed = false;
+  private constructor(
+    private db: SB,
+    private workspaceId: string,
+    readonly id: ConnectorId,
+    readonly key: string | null,
+    private config: Record<string, unknown>,
+  ) {
+    const u = config.usage as { month?: string; calls?: number; day?: string; dayCalls?: number } | undefined;
+    this.used = u?.month === month() ? (u.calls ?? 0) : 0;
+    this.today = u?.day === day() ? (u.dayCalls ?? 0) : 0;
+  }
+  static async load(db: SB, workspaceId: string, id: ConnectorId) {
+    const row = await getIntegration(db, workspaceId, id);
+    return new ConnectorBudget(db, workspaceId, id, row?.access_token ?? null, row?.config ?? {});
+  }
+  get monthly() {
+    return CONNECTORS[this.id].monthly;
+  }
+  get connected() {
+    return !!this.key;
+  }
+  get remainingMonth() {
+    return Math.max(0, this.monthly - this.used);
+  }
+  /** Reste autorisé aujourd'hui (étalement sur les jours restants du mois). */
+  get remainingToday() {
+    return dailyAllowance(this.monthly, this.used, this.today, daysLeftInMonth());
+  }
+  get available() {
+    return this.connected && !this.failed && this.remainingToday > 0;
+  }
+  /** Réserve jusqu'à `n` unités ; renvoie ce qui est accordé (0 si indisponible). */
+  take = (n = 1) => {
+    if (!this.available) return 0;
+    const granted = Math.min(n, this.remainingToday);
+    this.used += granted;
+    this.today += granted;
+    return granted;
+  };
+  /** Ajuste après coup (coût réel différent de la réservation ; négatif = remboursement). */
+  adjust(n: number) {
+    this.used = Math.max(0, this.used + n);
+    this.today = Math.max(0, this.today + n);
+  }
+  async fail(e: unknown) {
+    if (this.failed) return;
+    this.failed = true;
+    const msg = errMsg(e);
+    await setSourceHealth(this.db, this.workspaceId, this.id, msg);
+    await notifyWorkspace(this.workspaceId, `Prospects - Maps : ${CONNECTORS[this.id].label} ne répond plus (${msg}). Les autres sources continuent. Vérifiez la clé dans Réglages › Intégrations.`).catch(() => undefined);
+  }
+  async save() {
+    if (!this.connected) return;
+    const row = await getIntegration(this.db, this.workspaceId, this.id);
+    const prev = (row?.config ?? {}) as Record<string, unknown>;
+    const config: Record<string, unknown> = { ...prev, usage: { month: month(), calls: this.used, day: day(), dayCalls: this.today } };
+    if (!this.failed && this.used > 0) {
+      config.last_error = null;
+      config.last_ok_at = new Date().toISOString();
+    }
+    // Une seule alerte par mois quand l'offre gratuite est épuisée
+    if (this.remainingMonth === 0 && prev.exhausted_month !== month()) {
+      config.exhausted_month = month();
+      await notifyWorkspace(this.workspaceId, `Prospects - Maps : offre gratuite ${CONNECTORS[this.id].label} du mois épuisée (${this.monthly} ${CONNECTORS[this.id].unit}). Les recherches en cours reprendront le 1er du mois prochain.`).catch(() => undefined);
+    }
+    await this.db.from("integrations").update({ config }).eq("workspace_id", this.workspaceId).eq("provider", this.id);
+  }
+}
+
+/** Ordre des connecteurs de découverte : connecteur prioritaire de la liste, puis ordre du pays (Réglages › Intégrations). */
+export async function discoveryOrder(db: SB, workspaceId: string, country: string, first?: string | null): Promise<DiscoveryProvider[]> {
+  const { data } = await db.from("maps_settings").select("source_order").eq("workspace_id", workspaceId).maybeSingle();
+  const byCountry = (data?.source_order ?? {}) as Record<string, string[]>;
+  const base = (byCountry[country] ?? DEFAULT_ORDER).filter(isDiscoveryProvider);
+  return first && isDiscoveryProvider(first) ? [first, ...base.filter((p) => p !== first)] : base;
+}
+
 // ───────────── 1. Recherche OpenStreetMap (et bascule Google) ─────────────
 
 function buildOverpassQuery(areaSelector: string, categories: string[]) {
@@ -151,8 +275,8 @@ interface Found {
   lat: number | null;
   lon: number | null;
   details: Record<string, string>;
-  phone_source: "osm" | "google" | null;
-  email_source: "osm" | null;
+  phone_source: string | null;
+  email_source: string | null;
 }
 
 /** Libellés de recherche Google d'une liste : ses communes, sinon ses zones (et les départements d'une région française). */
@@ -167,13 +291,17 @@ function placeLabels(list: MapsList): { label: string; region: string | null }[]
   return out;
 }
 
-const fromGoogle = (p: GooglePlace, category: string, region: string | null): Found => ({
+type AnyPlace = GooglePlace & { email?: string | null };
+/** Source affichée « via … » : Google Places → "google", autres connecteurs → leur identifiant. */
+const sourceOf = (p: DiscoveryProvider) => (p === "google_places" ? "google" : p);
+
+const fromPlace = (p: AnyPlace, category: string, region: string | null, provider: DiscoveryProvider = "google_places"): Found => ({
   google_place_id: p.place_id,
   osm_id: null,
   name: p.name,
   category,
   phone: p.phone,
-  email: null,
+  email: p.email ?? null,
   website: p.website,
   address: p.address,
   postcode: p.postcode,
@@ -181,10 +309,11 @@ const fromGoogle = (p: GooglePlace, category: string, region: string | null): Fo
   region,
   lat: p.lat,
   lon: p.lon,
-  details: {},
-  phone_source: p.phone ? "google" : null,
-  email_source: null,
+  details: provider === "google_places" ? {} : { source: DISCOVERY_LABEL[provider] },
+  phone_source: p.phone ? sourceOf(provider) : null,
+  email_source: p.email ? sourceOf(provider) : null,
 });
+const fromGoogle = (p: GooglePlace, category: string, region: string | null) => fromPlace(p, category, region);
 
 /** Exécute une liste : OpenStreetMap, bascule Google si besoin, enregistrement sans doublons. */
 export async function runMapsList(list: MapsList, db: SB = supabaseAdmin()) {
@@ -344,6 +473,21 @@ type PendingRow = { id: string; name: string; city: string | null; lat: number |
  */
 export async function enrichPending(workspaceId: string, opts: { deadline: number; batch?: number; listId?: string }, db: SB = supabaseAdmin()) {
   const google = await GoogleBudget.load(db, workspaceId);
+  // Crawl Brulee : lit les sites qui bloquent la lecture directe, dans son quota gratuit
+  const crawl = await ConnectorBudget.load(db, workspaceId, "crawlbrulee");
+  const viaCrawl = async (url: string) => {
+    if (!crawl.take(1)) return null;
+    try {
+      const r = await crawlbruleeHtml(crawl.key!, url);
+      crawl.adjust(r.credits - 1);
+      return r.html;
+    } catch (e) {
+      crawl.adjust(-1); // les échecs ne sont pas facturés
+      if (/\b(401|402|403|429)\b/.test(errMsg(e))) await crawl.fail(e);
+      return null;
+    }
+  };
+  const fallback = crawl.connected ? viaCrawl : undefined;
   const { data: lists } = await db.from("maps_lists").select("id, enrich_website, enrich_google").eq("workspace_id", workspaceId);
   const listOpts = new Map<string, { w: boolean; g: boolean }>((lists ?? []).map((l: { id: string; enrich_website: boolean; enrich_google: boolean }) => [l.id, { w: l.enrich_website, g: l.enrich_google }]));
   const runStart = new Date().toISOString();
@@ -360,7 +504,7 @@ export async function enrichPending(workspaceId: string, opts: { deadline: numbe
 
     // a) Site web de l'établissement (gratuit) — une seule fois : un établissement déjà passé qui attend Google ne le relit pas
     if (useWebsite && website && !r.enriched_at) {
-      const c = await findContactOnWebsite(website);
+      const c = await findContactOnWebsite(website, fallback);
       if (!phone() && c.phone) Object.assign(patch, { phone: normalizePhone(c.phone) ?? c.phone, phone_source: "website" });
       if (!email() && c.email) Object.assign(patch, { email: c.email, email_source: "website" });
     }
@@ -381,7 +525,7 @@ export async function enrichPending(workspaceId: string, opts: { deadline: numbe
             patch.website = p.website;
             // Site découvert via Google : on y cherche l'e-mail (gratuit)
             if (useWebsite && !email()) {
-              const c = await findContactOnWebsite(website);
+              const c = await findContactOnWebsite(website, fallback);
               if (c.email) Object.assign(patch, { email: c.email, email_source: "website" });
             }
           }
@@ -422,6 +566,7 @@ export async function enrichPending(workspaceId: string, opts: { deadline: numbe
   }
   await google.save();
   await google.warnIfExhausted();
+  await crawl.save();
   return { enriched: done, googleRemaining: google.remaining };
 }
 
@@ -431,30 +576,59 @@ const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,
 const near = (a: { lat: number | null; lon: number | null }, b: { lat: number | null; lon: number | null }) =>
   a.lat == null || a.lon == null || b.lat == null || b.lon == null ? false : Math.abs(a.lat - b.lat) < 0.002 && Math.abs(a.lon - b.lon) < 0.003; // ~200 m
 
+const BD_MAX_PER_SEARCH = 100; // établissements par recherche Bright Data (borne le coût d'une collecte)
+const SERPAPI_MAX_PAGES = 3; // 60 établissements par recherche au plus
+const JOB_TIMEOUT_MS = 24 * 3_600_000; // collecte asynchrone abandonnée après 24 h (réservation rendue)
+
+/** Connecteurs de découverte d'un espace : Google Places et ceux qui ont une clé. */
+export async function loadDiscoverySources(db: SB, workspaceId: string) {
+  const google = await GoogleBudget.load(db, workspaceId);
+  const connectors = new Map<ConnectorId, ConnectorBudget>();
+  for (const id of ["serpapi", "brightdata", "gmapsextractor", "octoparse"] as const) {
+    const b = await ConnectorBudget.load(db, workspaceId, id);
+    if (b.connected) connectors.set(id, b);
+  }
+  const available = (p: DiscoveryProvider) => (p === "google_places" ? google.available : !!connectors.get(p as ConnectorId)?.available);
+  const connected = (p: DiscoveryProvider) => (p === "google_places" ? google.connected : connectors.has(p as ConnectorId));
+  const save = async () => {
+    await google.save();
+    await google.warnIfExhausted();
+    for (const b of connectors.values()) await b.save();
+  };
+  return { google, connectors, available, connected, anyConnected: google.connected || connectors.size > 0, save };
+}
+
 /**
- * Pour chaque liste dont tous les établissements OpenStreetMap ont été enrichis, cherche dans Google Places ceux qui manquent.
- * Une fois par recherche OpenStreetMap, dans le quota restant.
- * Un établissement Google qui correspond à une fiche OpenStreetMap (même nom, à moins de 200 m) la complète au lieu d'être ajouté.
+ * Pour chaque liste dont tous les établissements OpenStreetMap ont été enrichis, cherche les établissements manquants
+ * avec les connecteurs Maps, zone par zone et catégorie par catégorie. Chaque recherche est faite par le premier
+ * connecteur disponible dans l'ordre de priorité (pays ou liste) ; un connecteur sans quota passe la main au suivant.
+ * Sans aucun connecteur disponible, la liste reprend là où elle s'était arrêtée à la prochaine exécution
+ * (le lendemain, ou le mois suivant quand les offres gratuites sont épuisées).
+ * Un établissement qui correspond à une fiche OpenStreetMap (même nom, à moins de 200 m) la complète au lieu d'être ajouté.
  */
 export async function discoverExhaustedLists(workspaceId: string, opts: { deadline: number; listId?: string }, db: SB = supabaseAdmin()) {
-  const google = await GoogleBudget.load(db, workspaceId);
-  if (!google.available) return { discovered: 0 };
+  const src = await loadDiscoverySources(db, workspaceId);
+  if (!src.anyConnected) return { discovered: 0 };
   let lq = db.from("maps_lists").select("*").eq("workspace_id", workspaceId).eq("active", true).eq("google_discovery", true);
   if (opts.listId) lq = lq.eq("id", opts.listId);
   const { data: lists } = await lq.order("priority").order("created_at");
   let discovered = 0;
 
   for (const list of (lists ?? []) as MapsList[]) {
-    if (Date.now() > opts.deadline || !google.available) break;
+    if (Date.now() > opts.deadline) break;
     // Une découverte par recherche OpenStreetMap (re-cherche mensuelle des listes « Completed »)
     if (!list.last_run_at || (list.last_discovery_at && list.last_discovery_at >= list.last_run_at)) continue;
     const { count: pending } = await db.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).contains("list_ids", [list.id]).eq("enrich_status", "pending");
     if (pending) continue; // la zone n'est pas encore épuisée
 
-    // Fiches déjà connues de la liste (pour éviter les doublons avec OpenStreetMap)
-    const existing: { id: string; name: string; lat: number | null; lon: number | null; phone: string | null; website: string | null; google_place_id: string | null }[] = [];
+    const order = await discoveryOrder(db, workspaceId, list.country, list.source_first);
+    const prev = list.discovery_state ?? {};
+    const state: Required<DiscoveryState> = prev.run === list.last_run_at ? { run: prev.run, done: { ...(prev.done ?? {}) }, jobs: { ...(prev.jobs ?? {}) } } : { run: list.last_run_at, done: {}, jobs: {} };
+
+    // Fiches déjà connues de la liste (pour éviter les doublons)
+    const existing: { id: string; name: string; lat: number | null; lon: number | null; phone: string | null; email: string | null; website: string | null; google_place_id: string | null }[] = [];
     for (let from = 0; ; from += 1000) {
-      const { data } = await db.from("maps_prospects").select("id,name,lat,lon,phone,website,google_place_id").eq("workspace_id", workspaceId).contains("list_ids", [list.id]).range(from, from + 999);
+      const { data } = await db.from("maps_prospects").select("id,name,lat,lon,phone,email,website,google_place_id").eq("workspace_id", workspaceId).contains("list_ids", [list.id]).range(from, from + 999);
       existing.push(...(data ?? []));
       if (!data || data.length < 1000) break;
     }
@@ -464,42 +638,119 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
 
     const fresh = new Map<string, Found>();
     let completed = 0;
-    let interrupted = false;
+    const absorb = async (places: AnyPlace[], key: string, region: string | null, provider: DiscoveryProvider) => {
+      for (const p of places) {
+        if (knownIds.has(p.place_id) || fresh.has(p.place_id)) continue;
+        const twin = byName.get(norm(p.name))?.find((e) => near(e, p));
+        if (twin) {
+          // Même établissement qu'une fiche existante : on complète ce qui manque
+          const patch: Record<string, unknown> = { google_place_id: twin.google_place_id ?? p.place_id };
+          if (!twin.phone && p.phone) Object.assign(patch, { phone: p.phone, phone_source: sourceOf(provider) });
+          if (!twin.email && p.email) Object.assign(patch, { email: p.email, email_source: sourceOf(provider) });
+          if (!twin.website && p.website) patch.website = p.website;
+          await db.from("maps_prospects").update(patch).eq("id", twin.id);
+          knownIds.add(p.place_id);
+          if (patch.phone) completed++;
+          continue;
+        }
+        fresh.set(p.place_id, fromPlace(p, key, region, provider));
+      }
+    };
+
+    let waiting = false; // recherche non terminée (quota, temps ou collecte en cours)
+    const countryName = MAPS_COUNTRIES[list.country]?.label ?? list.country;
     outer: for (const z of placeLabels(list))
       for (const key of list.categories.filter((k) => k in MAPS_CATEGORIES)) {
-        if (Date.now() > opts.deadline || !google.available) {
-          interrupted = true; // reprise à la prochaine exécution (temps ou quota épuisé)
+        const pair = `${z.region ?? z.label}|${key}`;
+        if (state.done[pair]) continue;
+        if (Date.now() > opts.deadline) {
+          waiting = true;
           break outer;
         }
         const c = MAPS_CATEGORIES[key];
-        const places = await discoverPlaces(google.key!, { query: `${c.googleQuery ?? c.label} ${z.label}`, includedType: c.google, regionCode: list.country }, google.take).catch(async (e) => {
-          await google.fail(e);
-          return [] as GooglePlace[];
-        });
-        for (const p of places) {
-          if (knownIds.has(p.place_id) || fresh.has(p.place_id)) continue;
-          const twin = byName.get(norm(p.name))?.find((e) => near(e, p));
-          if (twin) {
-            // Même établissement qu'une fiche OpenStreetMap : on complète ce qui manque
-            const patch: Record<string, unknown> = { google_place_id: twin.google_place_id ?? p.place_id };
-            if (!twin.phone && p.phone) Object.assign(patch, { phone: p.phone, phone_source: "google" });
-            if (!twin.website && p.website) patch.website = p.website;
-            await db.from("maps_prospects").update(patch).eq("id", twin.id);
-            knownIds.add(p.place_id);
-            if (patch.phone) completed++;
-            continue;
+        const search: Search = { term: c.googleQuery ?? c.label, place: z.label, country: list.country, countryName, max: BD_MAX_PER_SEARCH };
+
+        // a) Collecte asynchrone déjà lancée (Bright Data, Octoparse) : on vient chercher le résultat
+        const job = state.jobs[pair];
+        if (job) {
+          const b = src.connectors.get(job.p as ConnectorId);
+          if (!b) {
+            delete state.jobs[pair]; // connecteur déconnecté entre-temps
+          } else {
+            try {
+              const places = job.p === "brightdata" ? await brightdataCollect(b.key!, job.id) : await octoparseCollect(b.key!, job.id);
+              if (places) {
+                b.adjust(places.length - job.reserved); // coût réel : un crédit / une ligne par établissement
+                delete state.jobs[pair];
+                state.done[pair] = job.p;
+                await absorb(places, key, z.region, job.p);
+                continue;
+              }
+              if (Date.now() - Date.parse(job.at) < JOB_TIMEOUT_MS) {
+                waiting = true; // encore en cours : on reviendra
+                continue;
+              }
+              b.adjust(-job.reserved);
+              delete state.jobs[pair];
+            } catch (e) {
+              b.adjust(-job.reserved);
+              delete state.jobs[pair];
+              await b.fail(e);
+            }
           }
-          fresh.set(p.place_id, fromGoogle(p, key, z.region));
+        }
+
+        // b) Premier connecteur disponible dans l'ordre de priorité
+        const provider = order.find((p) => src.available(p));
+        if (!provider) {
+          waiting = true; // plus de quota aujourd'hui (ou ce mois-ci) : reprise à la prochaine exécution
+          continue;
+        }
+        try {
+          if (provider === "google_places") {
+            const places = await discoverPlaces(src.google.key!, { query: `${search.term} ${z.label}`, includedType: c.google, regionCode: list.country }, src.google.take).catch(async (e) => {
+              await src.google.fail(e);
+              throw e;
+            });
+            await absorb(places, key, z.region, provider);
+          } else {
+            const b = src.connectors.get(provider as ConnectorId)!;
+            if (provider === "serpapi" || provider === "gmapsextractor") {
+              const pages = provider === "serpapi" ? SERPAPI_MAX_PAGES : 1;
+              for (let page = 0; page < pages && b.take(1); page++) {
+                const r = provider === "serpapi" ? await serpapiPage(b.key!, search, page) : await gmapsExtractorPage(b.key!, search, page);
+                await absorb(r.places, key, z.region, provider);
+                if (!r.more) break;
+              }
+            } else {
+              const reserved = b.take(provider === "octoparse" ? Math.min(BD_MAX_PER_SEARCH, OCTOPARSE_MAX_ROWS) : BD_MAX_PER_SEARCH);
+              const s2 = { ...search, max: reserved };
+              const id = provider === "brightdata" ? await brightdataTrigger(b.key!, s2) : await octoparseTrigger(b.key!, workspaceId, s2);
+              state.jobs[pair] = { p: provider, id, at: new Date().toISOString(), reserved };
+              waiting = true;
+              continue;
+            }
+          }
+          state.done[pair] = provider;
+        } catch (e) {
+          if (provider !== "google_places") {
+            const b = src.connectors.get(provider as ConnectorId)!;
+            await b.fail(e);
+          }
+          waiting = true; // un autre connecteur reprendra cette recherche
         }
       }
 
     const { created } = await saveFound(db, list, [...fresh.values()]);
     discovered += created;
-    if (!interrupted && google.available) await db.from("maps_lists").update({ last_discovery_at: new Date().toISOString() }).eq("id", list.id);
-    if (completed) console.info(`discoverExhaustedLists ${list.id}: ${completed} fiches OpenStreetMap complétées par Google`);
+    const finished = !waiting && !Object.keys(state.jobs).length;
+    await db
+      .from("maps_lists")
+      .update({ discovery_state: state, ...(finished ? { last_discovery_at: new Date().toISOString() } : {}) })
+      .eq("id", list.id);
+    if (completed) console.info(`discoverExhaustedLists ${list.id}: ${completed} fiches complétées par les connecteurs`);
   }
-  await google.save();
-  await google.warnIfExhausted();
+  await src.save();
   return { discovered };
 }
 
@@ -507,12 +758,12 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
 
 const RESEARCH_AFTER_DAYS = 30; // une liste « Completed » est re-cherchée chaque mois (nouveaux établissements)
 
-/** Une liste est « Completed » quand tout est cherché, enrichi et (si Google est connecté) découvert. */
-async function refreshCompletion(db: SB, list: MapsList, google: GoogleBudget) {
+/** Une liste est « Completed » quand tout est cherché, enrichi et (si un connecteur de découverte est branché) découvert. */
+async function refreshCompletion(db: SB, list: MapsList, discoveryConnected: boolean) {
   const { data: fresh } = await db.from("maps_lists").select("last_run_at,last_discovery_at,completed_at,google_discovery").eq("id", list.id).single();
   if (!fresh?.last_run_at) return false;
   const { count: pending } = await db.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", list.workspace_id).contains("list_ids", [list.id]).eq("enrich_status", "pending");
-  const discoveryDone = !fresh.google_discovery || !google.connected || (!!fresh.last_discovery_at && fresh.last_discovery_at >= fresh.last_run_at);
+  const discoveryDone = !fresh.google_discovery || !discoveryConnected || (!!fresh.last_discovery_at && fresh.last_discovery_at >= fresh.last_run_at);
   const done = !pending && discoveryDone;
   if (done && !fresh.completed_at) await db.from("maps_lists").update({ completed_at: new Date().toISOString() }).eq("id", list.id);
   return done;
@@ -534,7 +785,7 @@ export async function autoSourceWorkspace(workspaceId: string, opts: { deadline:
   const ordered = [...lists.filter((l) => !l.completed_at), ...lists.filter((l) => l.completed_at)];
   for (const list of ordered) {
     if (Date.now() > opts.deadline - 15_000) break;
-    const google = await GoogleBudget.load(db, workspaceId);
+    const discoveryConnected = (await loadDiscoverySources(db, workspaceId)).anyConnected;
     const r: (typeof report)[number] = { id: list.id, name: list.name, completed: false };
     report.push(r);
 
@@ -557,7 +808,7 @@ export async function autoSourceWorkspace(workspaceId: string, opts: { deadline:
 
     await enrichPending(workspaceId, { deadline: opts.deadline - 10_000, listId: list.id }, db);
     if (Date.now() < opts.deadline - 10_000) await discoverExhaustedLists(workspaceId, { deadline: opts.deadline - 5_000, listId: list.id }, db);
-    r.completed = await refreshCompletion(db, list, google);
+    r.completed = await refreshCompletion(db, list, discoveryConnected);
   }
   return report;
 }

@@ -25,7 +25,7 @@ type Search = { liste?: string; statut?: string; ordre?: string; q?: string; pag
 const KANBAN_PER_COLUMN = 50;
 
 // Origine affichée sous une coordonnée (rien pour OpenStreetMap, la source par défaut)
-const VIA: Record<string, string> = { website: "via site web", google: "via Google" };
+const VIA: Record<string, string> = { website: "via site web", google: "via Google", serpapi: "via SerpApi", brightdata: "via Bright Data", gmapsextractor: "via GMaps Extractor", octoparse: "via Octoparse" };
 
 export default async function ProspectsMaps({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
