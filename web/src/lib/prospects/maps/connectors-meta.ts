@@ -79,3 +79,6 @@ export function dailyAllowance(monthly: number, usedMonth: number, usedToday: nu
   const atDayStart = Math.max(0, monthly - (usedMonth - usedToday));
   return Math.max(0, Math.min(remainingMonth, Math.ceil(atDayStart / Math.max(1, daysLeft)) - usedToday));
 }
+
+/** Message d'erreur d'un service signifiant « quota / crédits épuisés » (et non une panne). */
+export const isQuotaMessage = (m: string) => /\b(402|429)\b|quota|rate.?limit|credits?\b|run out|ran out|insufficient|exceeded|RESOURCE_EXHAUSTED|limit reached/i.test(m);

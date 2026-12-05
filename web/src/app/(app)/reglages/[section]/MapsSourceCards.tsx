@@ -163,14 +163,15 @@ export function SourcePriorityCard({ order, connected, admin }: { order: Status[
   const [country, setCountry] = useState<MapsCountry>("ma");
   const initial = (c: string) => {
     const o = order[c];
-    return { list: o ?? DEFAULT_ORDER, off: o ? DISCOVERY_PROVIDERS.filter((p) => !o.includes(p)) : [] };
+    const list = (o?.filter((p) => p !== "osm") as DiscoveryProvider[] | undefined) ?? DEFAULT_ORDER;
+    return { osm: !o || o.includes("osm"), list, off: o ? DISCOVERY_PROVIDERS.filter((p) => !list.includes(p)) : [] };
   };
-  const [byCountry, setByCountry] = useState<Record<string, { list: DiscoveryProvider[]; off: DiscoveryProvider[] }>>({});
+  const [byCountry, setByCountry] = useState<Record<string, { osm: boolean; list: DiscoveryProvider[]; off: DiscoveryProvider[] }>>({});
   const cur = byCountry[country] ?? initial(country);
   const all = [...cur.list, ...cur.off.filter((p) => !cur.list.includes(p))];
   const [saving, startSave] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
-  const update = (next: { list: DiscoveryProvider[]; off: DiscoveryProvider[] }) => {
+  const update = (next: { osm: boolean; list: DiscoveryProvider[]; off: DiscoveryProvider[] }) => {
     setByCountry({ ...byCountry, [country]: next });
     setMsg(null);
   };
@@ -183,13 +184,14 @@ export function SourcePriorityCard({ order, connected, admin }: { order: Status[
     update({ ...cur, list: l });
   };
   const toggle = (p: DiscoveryProvider) =>
-    cur.list.includes(p) ? update({ list: cur.list.filter((x) => x !== p), off: [...cur.off, p] }) : update({ list: [...cur.list, p], off: cur.off.filter((x) => x !== p) });
+    cur.list.includes(p) ? update({ ...cur, list: cur.list.filter((x) => x !== p), off: [...cur.off, p] }) : update({ ...cur, list: [...cur.list, p], off: cur.off.filter((x) => x !== p) });
   return (
     <div className="rounded-2xl border border-line p-4">
       <div className="font-semibold">Priorité des connecteurs par pays</div>
       <p className="text-xs text-muted">
-        Quand OpenStreetMap a tout donné, chaque recherche (zone × catégorie) est faite par le premier connecteur connecté qui a encore du quota, dans cet ordre.
-        Décochez un connecteur pour ne pas l&apos;utiliser dans ce pays. Une liste peut aussi imposer son connecteur prioritaire (Réglages › Listes).
+        OpenStreetMap passe toujours en premier (gratuit et sans limite). Ensuite, chaque recherche (zone × catégorie) est faite par le premier connecteur
+        de la liste : quand il a atteint son quota (du jour ou du mois) ou ne répond pas, le suivant prend le relais, et ainsi de suite.
+        Décochez une source pour ne pas l&apos;utiliser dans ce pays. Une liste peut aussi imposer son connecteur prioritaire (Réglages › Listes).
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {(Object.keys(MAPS_COUNTRIES) as MapsCountry[]).map((c) => (
@@ -200,13 +202,19 @@ export function SourcePriorityCard({ order, connected, admin }: { order: Status[
         ))}
       </div>
       <ol className="mt-3 space-y-1.5">
+        <li className={`flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm ${cur.osm ? "" : "opacity-60"}`}>
+          <input type="checkbox" checked={cur.osm} disabled={!admin} onChange={() => update({ ...cur, osm: !cur.osm })} aria-label="Utiliser OpenStreetMap" />
+          <span className="w-5 text-muted">{cur.osm ? 1 : "–"}</span>
+          <span className="flex-1 font-medium">OpenStreetMap</span>
+          <span className="chip bg-soft text-muted">toujours en premier · illimité</span>
+        </li>
         {all.map((p) => {
           const on = cur.list.includes(p);
           const rank = cur.list.indexOf(p);
           return (
             <li key={p} className={`flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm ${on ? "" : "opacity-60"}`}>
               <input type="checkbox" checked={on} disabled={!admin} onChange={() => toggle(p)} aria-label={`Utiliser ${DISCOVERY_LABEL[p]}`} />
-              <span className="w-5 text-muted">{on ? rank + 1 : "–"}</span>
+              <span className="w-5 text-muted">{on ? rank + 1 + (cur.osm ? 1 : 0) : "–"}</span>
               <span className="flex-1 font-medium">{DISCOVERY_LABEL[p]}</span>
               {!connected.includes(p) && <span className="chip bg-soft text-muted">non connecté</span>}
               {admin && on && (
@@ -225,7 +233,7 @@ export function SourcePriorityCard({ order, connected, admin }: { order: Status[
             disabled={saving}
             onClick={() =>
               startSave(async () => {
-                const r = await saveMapsSourceOrder(country, cur.list);
+                const r = await saveMapsSourceOrder(country, [...(cur.osm ? ["osm"] : []), ...cur.list]);
                 setMsg(r?.error ?? `Ordre enregistré pour : ${MAPS_COUNTRIES[country].label}.`);
               })
             }

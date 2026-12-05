@@ -26,6 +26,7 @@ import {
   DEFAULT_ORDER,
   DISCOVERY_LABEL,
   dailyAllowance,
+  isQuotaMessage,
   isDiscoveryProvider,
   brightdataCollect,
   brightdataTrigger,
@@ -80,6 +81,7 @@ export const GOOGLE_MONTHLY_LIMIT = 900;
 const OVERPASS_PAUSE_MS = 1500; // entre deux requêtes Overpass (usage raisonnable des serveurs publics)
 const WEBSITE_CONCURRENCY = 6;
 
+const isQuotaError = (e: unknown) => isQuotaMessage(errMsg(e));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const month = () => new Date().toISOString().slice(0, 7);
@@ -134,6 +136,10 @@ export class GoogleBudget {
     this.used++;
     return true;
   };
+  /** Google signale son quota épuisé : compteur au maximum jusqu'à la fin du mois (le connecteur suivant prend le relais). */
+  async exhaust() {
+    this.used = GOOGLE_MONTHLY_LIMIT;
+  }
   /** Google a refusé : on arrête de l'appeler pour cette exécution et on prévient. */
   async fail(e: unknown) {
     if (this.failed) return;
@@ -220,6 +226,11 @@ export class ConnectorBudget {
     this.used = Math.max(0, this.used + n);
     this.today = Math.max(0, this.today + n);
   }
+  /** Le service signale son quota épuisé : compteur au maximum jusqu'à la fin du mois (alerte envoyée par save()). */
+  async exhaust() {
+    this.today += Math.max(0, this.monthly - this.used);
+    this.used = this.monthly;
+  }
   async fail(e: unknown) {
     if (this.failed) return;
     this.failed = true;
@@ -243,6 +254,13 @@ export class ConnectorBudget {
     }
     await this.db.from("integrations").update({ config }).eq("workspace_id", this.workspaceId).eq("provider", this.id);
   }
+}
+
+/** OpenStreetMap est utilisé pour ce pays (coché dans « Priorité des connecteurs », ou pays jamais réglé). */
+export async function osmEnabled(db: SB, workspaceId: string, country: string) {
+  const { data } = await db.from("maps_settings").select("source_order").eq("workspace_id", workspaceId).maybeSingle();
+  const o = ((data?.source_order ?? {}) as Record<string, string[]>)[country];
+  return !o || o.includes("osm");
 }
 
 /** Ordre des connecteurs de découverte : connecteur prioritaire de la liste, puis ordre du pays (Réglages › Intégrations). */
@@ -327,9 +345,13 @@ export async function runMapsList(list: MapsList, db: SB = supabaseAdmin()) {
   const osmErrors: string[] = [];
   const fallback: { label: string; region: string | null }[] = [];
 
-  // Zones : communes si renseignées (plus précis), sinon provinces / régions de la liste blanche
+  // Zones : communes si renseignées (plus précis), sinon provinces / régions de la liste blanche.
+  // OpenStreetMap décoché pour ce pays : aucune recherche OpenStreetMap, les connecteurs prennent tout en charge.
+  const useOsm = await osmEnabled(db, list.workspace_id, list.country);
   const zones: { selector: string | null; region: string | null; label: string }[] = [];
-  if (list.cities.length) {
+  if (!useOsm) {
+    // rien : la découverte par connecteurs démarre dès cette recherche enregistrée
+  } else if (list.cities.length) {
     for (const city of list.cities) {
       try {
         const a = await resolveCityArea(city, list.country);
@@ -344,7 +366,7 @@ export async function runMapsList(list: MapsList, db: SB = supabaseAdmin()) {
     for (const code of list.regions.filter((r) => allowed.has(r)))
       zones.push({ selector: zoneSelector(list.country, code), region: code, label: zoneLabel(code) });
   }
-  if (!zones.length && !fallback.length) throw new Error("Choisissez au moins une province/région ou une commune");
+  if (useOsm && !zones.length && !fallback.length) throw new Error("Choisissez au moins une province/région ou une commune");
 
   for (const [i, zone] of zones.entries()) {
     if (found.size >= MAX_PER_RUN) break;
@@ -618,7 +640,9 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
     if (Date.now() > opts.deadline) break;
     // Une découverte par recherche OpenStreetMap (re-cherche mensuelle des listes « Completed »)
     if (!list.last_run_at || (list.last_discovery_at && list.last_discovery_at >= list.last_run_at)) continue;
-    const { count: pending } = await db.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).contains("list_ids", [list.id]).eq("enrich_status", "pending");
+    // Zone épuisée = plus aucun établissement jamais passé à l'enrichissement. Ceux qui n'attendent plus que le quota
+    // Google (déjà lus une fois) ne bloquent pas : les connecteurs suivants prennent le relais.
+    const { count: pending } = await db.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).contains("list_ids", [list.id]).eq("enrich_status", "pending").is("enriched_at", null);
     if (pending) continue; // la zone n'est pas encore épuisée
 
     const order = await discoveryOrder(db, workspaceId, list.country, list.source_first);
@@ -700,45 +724,50 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
           }
         }
 
-        // b) Premier connecteur disponible dans l'ordre de priorité
-        const provider = order.find((p) => src.available(p));
-        if (!provider) {
-          waiting = true; // plus de quota aujourd'hui (ou ce mois-ci) : reprise à la prochaine exécution
-          continue;
-        }
-        try {
-          if (provider === "google_places") {
-            const places = await discoverPlaces(src.google.key!, { query: `${search.term} ${z.label}`, includedType: c.google, regionCode: list.country }, src.google.take).catch(async (e) => {
-              await src.google.fail(e);
-              throw e;
-            });
-            await absorb(places, key, z.region, provider);
-          } else {
-            const b = src.connectors.get(provider as ConnectorId)!;
-            if (provider === "serpapi" || provider === "gmapsextractor") {
-              const pages = provider === "serpapi" ? SERPAPI_MAX_PAGES : 1;
-              for (let page = 0; page < pages && b.take(1); page++) {
-                const r = provider === "serpapi" ? await serpapiPage(b.key!, search, page) : await gmapsExtractorPage(b.key!, search, page);
-                await absorb(r.places, key, z.region, provider);
-                if (!r.more) break;
-              }
+        // b) Connecteurs dans l'ordre de priorité : quota atteint ou erreur → on passe au suivant, et ainsi de suite
+        let handled = false;
+        for (const provider of order) {
+          if (!src.available(provider)) continue; // non connecté, en panne, ou quota du jour / du mois atteint
+          try {
+            if (provider === "google_places") {
+              const places = await discoverPlaces(src.google.key!, { query: `${search.term} ${z.label}`, includedType: c.google, regionCode: list.country }, src.google.take);
+              await absorb(places, key, z.region, provider);
             } else {
-              const reserved = b.take(provider === "octoparse" ? Math.min(BD_MAX_PER_SEARCH, OCTOPARSE_MAX_ROWS) : BD_MAX_PER_SEARCH);
-              const s2 = { ...search, max: reserved };
-              const id = provider === "brightdata" ? await brightdataTrigger(b.key!, s2) : await octoparseTrigger(b.key!, workspaceId, s2);
-              state.jobs[pair] = { p: provider, id, at: new Date().toISOString(), reserved };
-              waiting = true;
-              continue;
+              const b = src.connectors.get(provider as ConnectorId)!;
+              if (provider === "serpapi" || provider === "gmapsextractor") {
+                const pages = provider === "serpapi" ? SERPAPI_MAX_PAGES : 1;
+                let fetched = 0;
+                for (let page = 0; page < pages && b.take(1); page++) {
+                  const r = provider === "serpapi" ? await serpapiPage(b.key!, search, page) : await gmapsExtractorPage(b.key!, search, page);
+                  fetched++;
+                  await absorb(r.places, key, z.region, provider);
+                  if (!r.more) break;
+                }
+                if (!fetched) continue; // quota atteint juste avant : connecteur suivant
+              } else {
+                const reserved = b.take(provider === "octoparse" ? Math.min(BD_MAX_PER_SEARCH, OCTOPARSE_MAX_ROWS) : BD_MAX_PER_SEARCH);
+                if (!reserved) continue;
+                const id = await (provider === "brightdata" ? brightdataTrigger(b.key!, { ...search, max: reserved }) : octoparseTrigger(b.key!, workspaceId, { ...search, max: reserved })).catch((e) => {
+                  b.adjust(-reserved); // collecte non lancée : rien n'est facturé
+                  throw e;
+                });
+                state.jobs[pair] = { p: provider, id, at: new Date().toISOString(), reserved };
+                waiting = true; // résultat à la prochaine exécution
+                handled = true;
+                break;
+              }
             }
+            state.done[pair] = provider;
+            handled = true;
+            break;
+          } catch (e) {
+            // Le service dit que le quota est épuisé : compteur au maximum pour le mois. Sinon : connecteur en panne.
+            const budget = provider === "google_places" ? src.google : src.connectors.get(provider as ConnectorId)!;
+            if (isQuotaError(e)) await budget.exhaust();
+            else await budget.fail(e);
           }
-          state.done[pair] = provider;
-        } catch (e) {
-          if (provider !== "google_places") {
-            const b = src.connectors.get(provider as ConnectorId)!;
-            await b.fail(e);
-          }
-          waiting = true; // un autre connecteur reprendra cette recherche
         }
+        if (!handled) waiting = true; // aucun connecteur disponible : reprise à la prochaine exécution (demain, ou le mois suivant)
       }
 
     const { created } = await saveFound(db, list, [...fresh.values()]);

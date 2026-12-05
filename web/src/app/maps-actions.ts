@@ -302,7 +302,8 @@ export async function saveMapsSourceOrder(country: string, order: string[]): Pro
   try {
     const v = await admin();
     if (!isMapsCountry(country)) return { error: "Pays inconnu." };
-    const clean = [...new Set(order)].filter(isDiscoveryProvider) as DiscoveryProvider[];
+    // "osm" en tête quand OpenStreetMap est utilisé pour ce pays, puis les connecteurs de découverte dans l'ordre
+    const clean = [...(order.includes("osm") ? ["osm"] : []), ...([...new Set(order)].filter(isDiscoveryProvider) as DiscoveryProvider[])];
     const sb = supabaseAdmin();
     const { data } = await sb.from("maps_settings").select("source_order").eq("workspace_id", v.workspace.id).maybeSingle();
     const source_order = { ...((data?.source_order as Record<string, string[]>) ?? {}), [country]: clean };
