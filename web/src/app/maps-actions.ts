@@ -11,6 +11,7 @@ import { isMapsCountry, zoneCodes } from "@/lib/prospects/maps/zones";
 import { autoSourceWorkspace, runMapsList, type MapsList } from "@/lib/prospects/maps/engine";
 import { testOsmConnection } from "@/lib/prospects/maps/osm";
 import { testGoogleKey } from "@/lib/prospects/maps/google";
+import { isContactCountry, isMapsOrigin } from "@/lib/prospects/maps/origins";
 
 type Result = { ok?: boolean; error?: string; message?: string } | null;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -178,6 +179,8 @@ export async function addMapsProspect(_prev: Result, form: FormData): Promise<Re
     const country = String(form.get("country") ?? "");
     const category = String(form.get("category") ?? "");
     const status = String(form.get("status") ?? "new");
+    const origin = String(form.get("origin") ?? "autre");
+    if (!isMapsOrigin(origin)) return { error: "Source invalide." };
     if (!STATUSES.some((s) => s.key === status) || REQUIRED_FEEDBACK[status]) return { error: "Statut invalide." };
 
     const sb = await supabaseServer();
@@ -203,8 +206,9 @@ export async function addMapsProspect(_prev: Result, form: FormData): Promise<Re
       address: val("address"),
       postcode: val("postcode", 20),
       city: val("city", 80),
-      country: isMapsCountry(country) ? country : null,
+      country: isContactCountry(country) ? country : null,
       status,
+      origin,
       owner_id: v.user_id,
       enrich_status: list && website && missing ? "pending" : "skipped",
       details: { manual: true, added_by: v.user_id },

@@ -13,13 +13,14 @@ import { MessageComposer } from "@/components/MessageComposer";
 import { NotesButton } from "@/components/ProspectStatus";
 import { ContactFilters, ViewToggle } from "@/components/ProspectFilters";
 import { relativeDay } from "@/lib/format";
+import { MAPS_ORIGINS, MAPS_ORIGIN_LABEL, isMapsOrigin } from "@/lib/prospects/maps/origins";
 import { AddMapsProspectButton, MapsRefreshButton, MapsStatusSelect } from "./MapsClient";
 
 export const dynamic = "force-dynamic";
 // « Mettre à jour maintenant » poursuit la recherche en arrière-plan après la réponse.
 export const maxDuration = 300;
 
-type Search = { liste?: string; statut?: string; ordre?: string; q?: string; page?: string; email?: string; tel?: string; vue?: string };
+type Search = { liste?: string; statut?: string; ordre?: string; q?: string; page?: string; email?: string; tel?: string; vue?: string; source?: string };
 
 const KANBAN_PER_COLUMN = 50;
 
@@ -37,15 +38,16 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
   const page = Math.max(1, Number(sp.page) || 1);
   const email = parsePresence(sp.email);
   const tel = parsePhoneFilter(sp.tel);
+  const origin = sp.source && isMapsOrigin(sp.source) ? sp.source : undefined;
   const view = sp.vue === "kanban" ? "kanban" : "liste";
-  const filters = { listId: list?.id, q: sp.q, order, email, tel } as const;
+  const filters = { listId: list?.id, q: sp.q, order, email, tel, origin } as const;
   const kanban = lists.length && view === "kanban" ? await listMapsKanban(v.workspace.id, filters, STATUSES.map((s) => s.key), KANBAN_PER_COLUMN) : null;
   const listed = lists.length && view === "liste" ? await listMapsProspects(v.workspace.id, { ...filters, status, page }) : { rows: [] as MapsProspect[], count: 0 };
   const rows = kanban?.rows ?? listed.rows;
   const count = kanban ? Object.values(kanban.counts).reduce((a, b) => a + b, 0) : listed.count;
   const lastRun = lists.map((l) => l.last_run_at).filter(Boolean).sort().at(-1) ?? null;
   const lastError = lists.find((l) => l.active && l.last_error)?.last_error;
-  const filtered = !!(list || status || sp.q || email || tel);
+  const filtered = !!(list || status || sp.q || email || tel || origin);
   const pages = Math.max(1, Math.ceil(count / MAPS_PAGE_SIZE));
   const href = (p: number) => {
     const q = new URLSearchParams();
@@ -55,6 +57,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
     if (sp.q) q.set("q", sp.q);
     if (email) q.set("email", email);
     if (tel) q.set("tel", tel);
+    if (origin) q.set("source", origin);
     if (p > 1) q.set("page", String(p));
     return `/prospects-maps${q.size ? `?${q}` : ""}`;
   };
@@ -71,6 +74,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
             {status && <input type="hidden" name="statut" value={status} />}
             {list && <input type="hidden" name="liste" value={list.id} />}
             {order === "asc" && <input type="hidden" name="ordre" value="asc" />}
+            {origin && <input type="hidden" name="source" value={origin} />}
             <input name="q" type="search" defaultValue={sp.q ?? ""} placeholder="Nom, commune, téléphone…" aria-label="Rechercher" className="input h-9 w-full rounded-full py-0 sm:w-64" />
           </form>
         )}
@@ -115,6 +119,10 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
               <select name="liste" defaultValue={list?.id ?? ""} className="input h-9 w-auto max-w-60 shrink-0 py-0 pl-3 pr-8 text-sm" aria-label="Liste">
                 <option value="">Toutes les listes</option>
                 {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{!l.active ? " (en pause)" : l.completed_at ? " (Completed)" : ""}</option>)}
+              </select>
+              <select name="source" defaultValue={origin ?? ""} className="input h-9 w-auto shrink-0 py-0 pl-3 pr-8 text-sm" aria-label="Source">
+                <option value="">Toutes les sources</option>
+                {MAPS_ORIGINS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
               </select>
               <select name="ordre" defaultValue={order} className="input h-9 w-auto shrink-0 py-0 pl-3 pr-8 text-sm" aria-label="Tri">
                 <option value="desc">Récents d&apos;abord</option>
@@ -189,6 +197,8 @@ function Row({ p, lists, whatsapp }: { p: MapsProspect; lists: string[]; whatsap
         <div className="font-semibold">{p.name}</div>
         <div className="text-xs text-muted">
           {p.category ? MAPS_CATEGORIES[p.category]?.label ?? p.category : "Établissement"}
+          {" · "}
+          {MAPS_ORIGIN_LABEL[p.origin] ?? "Scraping"}
           {p.website && (
             <>
               {" · "}
@@ -240,7 +250,7 @@ function MapsCard({ p, lists, whatsapp }: { p: MapsProspect; lists: string[]; wh
   return (
     <>
       <div className="font-semibold">{p.name}</div>
-      <div className="text-xs text-muted">{[p.category ? MAPS_CATEGORIES[p.category]?.label ?? p.category : null, where].filter(Boolean).join(" · ")}</div>
+      <div className="text-xs text-muted">{[p.category ? MAPS_CATEGORIES[p.category]?.label ?? p.category : null, where, p.origin === "autre" ? MAPS_ORIGIN_LABEL.autre : null].filter(Boolean).join(" · ")}</div>
       <div className="mt-1.5 space-y-0.5 text-xs">
         {p.phone ? (
           <div>

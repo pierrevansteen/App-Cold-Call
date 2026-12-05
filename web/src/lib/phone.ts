@@ -1,13 +1,13 @@
 /**
  * Type d'un numéro de téléphone (mobile / fixe) selon les plans de numérotation officiels.
- * Pays couverts : France, Belgique, Suisse, Luxembourg. Autres pays ou numéros spéciaux (0800, 08…) : « autre ».
+ * Pays couverts : France, Belgique, Suisse, Luxembourg, Maroc. Autres pays ou numéros spéciaux (0800, 08…) : « autre ».
  *
- * ⚠️ La même logique existe côté base (fonction SQL public.phone_kind, migration 0015) pour filtrer
+ * ⚠️ La même logique existe côté base (fonction SQL public.phone_kind, migrations 0015 et 0016) pour filtrer
  * les prospects Maps : toute modification ici doit y être reportée (tests/phone.test.ts liste les cas).
  */
 export type PhoneKind = "mobile" | "fixe" | "autre";
 
-const CC: Record<string, string> = { fr: "33", be: "32", ch: "41", lu: "352" };
+const CC: Record<string, string> = { fr: "33", be: "32", ch: "41", lu: "352", ma: "212" };
 
 /** Numéro au format international sans « + » (ex. 33612345678), ou null s'il est illisible. */
 export function toInternational(raw: string | null | undefined, country?: string | null): string | null {
@@ -35,6 +35,7 @@ export function phoneKind(raw: string | null | undefined, country?: string | nul
   return (
     rule("33", /^[67]\d{8}$/, /^[1-59]\d{8}$/) ?? // France : 06 / 07 mobiles ; 01-05, 09 fixes
     rule("352", /^6[2679][18]\d{6}$/, /^[2-57-9]\d{3,9}$/) ?? // Luxembourg : 621, 628, 661, 668, 671, 678, 691, 698
+    rule("212", /^[67]\d{8}$/, /^5\d{8}$/) ?? // Maroc : 06 / 07 mobiles, 05 fixes
     rule("32", /^4[5-9]\d{7}$/, /^[1-9]\d{7}$/) ?? // Belgique : 04XX XX XX XX mobile (9 chiffres), fixes sur 8
     rule("41", /^7[5-9]\d{7}$/, /^(?:[2-6]\d|81|91)\d{7}$/) ?? // Suisse : 075-079 mobiles
     "autre"
