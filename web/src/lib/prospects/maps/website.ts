@@ -89,8 +89,8 @@ function extract(html: string, siteHost: string): WebsiteContact {
   const phones: string[] = [];
   for (const m of html.matchAll(/href=["']tel:([^"']+)["']/gi)) phones.push(decodeURIComponent(m[1]));
   if (!phones.length) {
-    // Formats BE/FR/CH/LU : +32 4 123 45 67, 04/123.45.67, 01 23 45 67 89, +41 22 123 45 67…
-    const re = /(?:\+|00)(?:32|33|41|352)[\s./-]?\(?0?\)?[\s./-]?\d{1,3}(?:[\s./-]?\d{2,3}){2,4}|\b0\d{1,3}[\s./-]?\d{2,3}(?:[\s./-]?\d{2}){2,3}\b/g;
+    // Formats BE/FR/CH/LU/MA : +32 4 123 45 67, 04/123.45.67, 01 23 45 67 89, +41 22 123 45 67…
+    const re = /(?:\+|00)(?:32|33|41|352|212)[\s./-]?\(?0?\)?[\s./-]?\d{1,3}(?:[\s./-]?\d{2,3}){2,4}|\b0\d{1,3}[\s./-]?\d{2,3}(?:[\s./-]?\d{2}){2,3}\b/g;
     for (const m of text.replace(/<[^>]+>/g, " ").matchAll(re)) phones.push(m[0]);
   }
   const phone = phones.map((p) => p.trim()).find((p) => p.replace(/\D/g, "").length >= 9) ?? null;
@@ -106,8 +106,11 @@ function score(email: string, root: string) {
   return s;
 }
 
-/** Cherche téléphone et e-mail sur le site (accueil puis page contact). */
-export async function findContactOnWebsite(website: string): Promise<WebsiteContact> {
+/**
+ * Cherche téléphone et e-mail sur le site (accueil puis page contact).
+ * `fallback` (Crawl Brulee) ne sert que si le site bloque la lecture directe : accueil et une page de contact au plus.
+ */
+export async function findContactOnWebsite(website: string, fallback?: (url: string) => Promise<string | null>): Promise<WebsiteContact> {
   let base: URL;
   try {
     base = new URL(website.startsWith("http") ? website : `https://${website}`);
@@ -116,7 +119,12 @@ export async function findContactOnWebsite(website: string): Promise<WebsiteCont
   }
   const result: WebsiteContact = { phone: null, email: null };
 
-  const home = await getHtml(base.toString());
+  let viaFallback = false;
+  let home = await getHtml(base.toString());
+  if (!home && fallback && isPublicWebUrl(base.toString())) {
+    home = await fallback(base.toString()).catch(() => null);
+    viaFallback = !!home;
+  }
   if (home) Object.assign(result, pickMissing(result, extract(home, base.hostname)));
   if (result.phone && result.email) return result;
 
@@ -131,10 +139,11 @@ export async function findContactOnWebsite(website: string): Promise<WebsiteCont
       continue;
     }
     if (new URL(url).hostname !== base.hostname) continue;
-    const html = await getHtml(url);
+    const html = viaFallback ? await fallback!(url).catch(() => null) : await getHtml(url);
     if (!html) continue;
     Object.assign(result, pickMissing(result, extract(html, base.hostname)));
     if (result.phone && result.email) break;
+    if (viaFallback) break; // une seule page de contact payante
   }
   return result;
 }

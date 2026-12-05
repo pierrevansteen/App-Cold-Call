@@ -2,7 +2,8 @@
 import { useActionState, useState, useTransition } from "react";
 import { removeProspectSource, saveProspectSource } from "@/app/prospects-actions";
 import { JoobleCard } from "./JoobleCard";
-import { GooglePlacesCard, OsmCard } from "./MapsSourceCards";
+import { ConnectorCard, GooglePlacesCard, OsmCard, SourcePriorityCard } from "./MapsSourceCards";
+import { CONNECTORS, type ConnectorId, type DiscoveryProvider } from "@/lib/prospects/maps/connectors-meta";
 
 type Provider = "france_travail" | "adzuna" | "lusha";
 
@@ -96,6 +97,12 @@ export function ProspectSources({ connected, admin, jooble, maps }: { connected:
       <div className="px-1 pt-3 text-xs font-semibold uppercase tracking-wide text-muted">Listes Maps</div>
       <OsmCard status={maps.osm} admin={admin} />
       <GooglePlacesCard status={maps.google} admin={admin} />
+      {(Object.keys(CONNECTORS) as ConnectorId[]).map((id) => <ConnectorCard key={id} id={id} status={maps.connectors[id]} admin={admin} />)}
+      <SourcePriorityCard
+        order={maps.order}
+        admin={admin}
+        connected={[...(maps.google ? (["google_places"] as DiscoveryProvider[]) : []), ...(Object.keys(maps.connectors) as ConnectorId[]).filter((id) => maps.connectors[id] && CONNECTORS[id].discovery).map((id) => id as DiscoveryProvider)]}
+      />
     </div>
   );
 }

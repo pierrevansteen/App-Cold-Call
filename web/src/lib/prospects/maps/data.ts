@@ -3,6 +3,7 @@ import { isDemo, supabaseAdmin, supabaseServer } from "../../supabase/server";
 import type { MapsCountry } from "./zones";
 import type { MapsOrigin } from "./origins";
 import { GOOGLE_MONTHLY_LIMIT } from "./engine";
+import { CONNECTORS, isDiscoveryProvider, type ConnectorId, type DiscoveryProvider } from "./connectors";
 
 export interface MapsListRow {
   id: string;
@@ -24,6 +25,7 @@ export interface MapsListRow {
   priority: number;
   completed_at: string | null;
   last_discovery_at: string | null;
+  source_first: string | null;
 }
 
 export interface MapsProspect {
@@ -40,8 +42,8 @@ export interface MapsProspect {
   country: string | null;
   status: string;
   list_ids: string[];
-  phone_source: "osm" | "website" | "google" | null;
-  email_source: "osm" | "website" | null;
+  phone_source: string | null;
+  email_source: string | null;
   enrich_status: "pending" | "done" | "failed" | "skipped";
   first_seen_at: string;
   origin: MapsOrigin;
@@ -121,13 +123,22 @@ export async function listMapsProspects(
 export interface MapsSourceStatus {
   osm: { endpoint: string | null; lastTest: { at: string; restaurants: number; ms: number } | null; lastError: string | null; lastErrorAt: string | null; lastOkAt: string | null };
   google: { connected: boolean; used: number; limit: number; lastError: string | null; lastErrorAt: string | null } | null;
+  connectors: Record<ConnectorId, { used: number; limit: number; lastError: string | null; lastErrorAt: string | null; lastOkAt: string | null } | null>;
+  /** Ordre des connecteurs de découverte par pays (ordre par défaut si non réglé). */
+  order: Record<string, DiscoveryProvider[]>;
 }
 
 /** État des sources Maps pour les réglages (jamais la clé Google). OpenStreetMap est toujours actif. */
 export async function getMapsSourceStatus(wsId: string): Promise<MapsSourceStatus> {
   const emptyOsm = { endpoint: null, lastTest: null, lastError: null, lastErrorAt: null, lastOkAt: null };
-  if (isDemo) return { osm: emptyOsm, google: null };
-  const { data } = await supabaseAdmin().from("integrations").select("provider,config").eq("workspace_id", wsId).in("provider", ["osm", "google_places"]);
+  const ids = Object.keys(CONNECTORS) as ConnectorId[];
+  const none = Object.fromEntries(ids.map((id) => [id, null])) as MapsSourceStatus["connectors"];
+  if (isDemo) return { osm: emptyOsm, google: null, connectors: none, order: {} };
+  const [{ data }, { data: settings }] = await Promise.all([
+    supabaseAdmin().from("integrations").select("provider,config").eq("workspace_id", wsId).in("provider", ["osm", "google_places", ...ids]),
+    supabaseAdmin().from("maps_settings").select("source_order").eq("workspace_id", wsId).maybeSingle(),
+  ]);
+  const thisMonth = new Date().toISOString().slice(0, 7);
   type Cfg = { endpoint?: string | null; lastTest?: MapsSourceStatus["osm"]["lastTest"]; last_error?: string | null; last_error_at?: string; last_ok_at?: string; usage?: { month?: string; calls?: number } };
   const osm = (data?.find((r) => r.provider === "osm")?.config ?? null) as Cfg | null;
   const g = data?.find((r) => r.provider === "google_places");
@@ -135,7 +146,18 @@ export async function getMapsSourceStatus(wsId: string): Promise<MapsSourceStatu
   return {
     osm: { endpoint: osm?.endpoint ?? null, lastTest: osm?.lastTest ?? null, lastError: osm?.last_error ?? null, lastErrorAt: osm?.last_error_at ?? null, lastOkAt: osm?.last_ok_at ?? null },
     google: g
-      ? { connected: true, used: gc.usage?.month === new Date().toISOString().slice(0, 7) ? (gc.usage.calls ?? 0) : 0, limit: GOOGLE_MONTHLY_LIMIT, lastError: gc.last_error ?? null, lastErrorAt: gc.last_error_at ?? null }
+      ? { connected: true, used: gc.usage?.month === thisMonth ? (gc.usage.calls ?? 0) : 0, limit: GOOGLE_MONTHLY_LIMIT, lastError: gc.last_error ?? null, lastErrorAt: gc.last_error_at ?? null }
       : null,
+    connectors: Object.fromEntries(
+      ids.map((id) => {
+        const row = data?.find((r) => r.provider === id);
+        if (!row) return [id, null];
+        const c = (row.config ?? {}) as Cfg;
+        return [id, { used: c.usage?.month === thisMonth ? (c.usage.calls ?? 0) : 0, limit: CONNECTORS[id].monthly, lastError: c.last_error ?? null, lastErrorAt: c.last_error_at ?? null, lastOkAt: c.last_ok_at ?? null }];
+      }),
+    ) as MapsSourceStatus["connectors"],
+    order: Object.fromEntries(
+      Object.entries((settings?.source_order ?? {}) as Record<string, string[]>).map(([k, v]) => [k, v.filter(isDiscoveryProvider)]),
+    ),
   };
 }
