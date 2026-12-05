@@ -8,7 +8,7 @@ import { getSourceKeys } from "./sources";
  * 2. /v3/contacts/enrich : révèle email et téléphone (consomme des crédits, à la demande).
  */
 const BASE = "https://api.lusha.com/v3";
-const COUNTRY_EN: Record<string, string> = { be: "Belgium", fr: "France", ch: "Switzerland", lu: "Luxembourg" };
+const COUNTRY_EN: Record<string, string> = { be: "Belgium", fr: "France", ch: "Switzerland", lu: "Luxembourg", ma: "Morocco" };
 
 async function lusha<T>(apiKey: string, path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {

@@ -19,7 +19,7 @@ import { MAPS_CATEGORIES, categoryFromOsmTags } from "./categories";
 import { overpass, osmFields, resolveCityArea, normalizePhone } from "./osm";
 import { findContactOnWebsite } from "./website";
 import { findPlace, discoverPlaces, type GooglePlace } from "./google";
-import { zoneCodes, zoneLabel, ZONES, type MapsCountry } from "./zones";
+import { zoneCodes, zoneLabel, zoneSelector, ZONES, type MapsCountry } from "./zones";
 
 type SB = ReturnType<typeof supabaseAdmin>;
 
@@ -213,7 +213,7 @@ export async function runMapsList(list: MapsList, db: SB = supabaseAdmin()) {
   } else {
     const allowed = zoneCodes(list.country);
     for (const code of list.regions.filter((r) => allowed.has(r)))
-      zones.push({ selector: `area["ISO3166-2"="${code}"]["boundary"="administrative"]`, region: code, label: zoneLabel(code) });
+      zones.push({ selector: zoneSelector(list.country, code), region: code, label: zoneLabel(code) });
   }
   if (!zones.length && !fallback.length) throw new Error("Choisissez au moins une province/région ou une commune");
 

@@ -1,13 +1,16 @@
 // Zones géographiques des listes « Prospects - Maps ».
 // Les codes sont les codes ISO 3166-2 présents dans OpenStreetMap (tag "ISO3166-2"),
 // vérifiés le 30/11/2026 : Overpass les retrouve directement, sans géocodage.
+// Exception : les régions du Maroc n'ont pas ce tag dans OpenStreetMap (vérifié le 05/12/2026) ;
+// on les cible par le numéro de leur relation OSM (champ `osm`).
 
-export type MapsCountry = "be" | "fr" | "ch" | "lu";
+export type MapsCountry = "be" | "fr" | "ch" | "lu" | "ma";
 
 export interface Zone {
   code: string;
   label: string;
   children?: Zone[]; // départements pour les régions françaises
+  osm?: number; // relation OpenStreetMap, quand la zone n'a pas de tag ISO3166-2
 }
 
 export const MAPS_COUNTRIES: Record<MapsCountry, { label: string; zoneLabel: string }> = {
@@ -15,9 +18,11 @@ export const MAPS_COUNTRIES: Record<MapsCountry, { label: string; zoneLabel: str
   fr: { label: "France", zoneLabel: "Régions et départements" },
   ch: { label: "Suisse", zoneLabel: "Cantons" },
   lu: { label: "Luxembourg", zoneLabel: "Cantons" },
+  ma: { label: "Maroc", zoneLabel: "Régions" },
 };
 
 const z = (code: string, label: string, children?: Zone[]): Zone => ({ code, label, children });
+const r = (code: string, label: string, osm: number): Zone => ({ code, label, osm });
 
 export const ZONES: Record<MapsCountry, Zone[]> = {
   be: [
@@ -103,6 +108,21 @@ export const ZONES: Record<MapsCountry, Zone[]> = {
     z("LU-ES", "Esch-sur-Alzette"), z("LU-GR", "Grevenmacher"), z("LU-LU", "Luxembourg"),
     z("LU-ME", "Mersch"), z("LU-RD", "Redange"), z("LU-RM", "Remich"), z("LU-VD", "Vianden"), z("LU-WI", "Wiltz"),
   ],
+  // Codes ISO 3166-2:MA (découpage de 2015) ; relations OSM vérifiées via Nominatim
+  ma: [
+    r("MA-01", "Tanger-Tétouan-Al Hoceïma", 1592819),
+    r("MA-02", "L'Oriental", 1719443),
+    r("MA-03", "Fès-Meknès", 4730909),
+    r("MA-04", "Rabat-Salé-Kénitra", 4730737),
+    r("MA-05", "Béni Mellal-Khénifra", 4734547),
+    r("MA-06", "Casablanca-Settat", 2424085),
+    r("MA-07", "Marrakech-Safi", 2424086),
+    r("MA-08", "Drâa-Tafilalet", 2424034),
+    r("MA-09", "Souss-Massa", 2424036),
+    r("MA-10", "Guelmim-Oued Noun", 2424040),
+    r("MA-11", "Laâyoune-Sakia El Hamra", 2424260),
+    r("MA-12", "Dakhla-Oued Ed-Dahab", 3406823),
+  ],
 };
 
 /** Libellé d'une zone à partir de son code (régions et départements compris). */
@@ -121,4 +141,11 @@ export function zoneLabel(code: string): string {
 export function zoneCodes(country: MapsCountry): Set<string> {
   return new Set(ZONES[country].flatMap((zz) => [zz.code, ...(zz.children ?? []).map((c) => c.code)]));
 }
-export const isMapsCountry = (c: string): c is MapsCountry => c === "be" || c === "fr" || c === "ch" || c === "lu";
+export const isMapsCountry = (c: string): c is MapsCountry => c in MAPS_COUNTRIES;
+
+/** Sélecteur Overpass d'une zone : par tag ISO3166-2, ou par relation OSM (area = 3 600 000 000 + n° de relation). */
+export function zoneSelector(country: MapsCountry, code: string): string {
+  const all = ZONES[country].flatMap((zz) => [zz, ...(zz.children ?? [])]);
+  const osm = all.find((zz) => zz.code === code)?.osm;
+  return osm ? `area(id:${3_600_000_000 + osm})` : `area["ISO3166-2"="${code}"]["boundary"="administrative"]`;
+}

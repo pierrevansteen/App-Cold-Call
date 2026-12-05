@@ -4,7 +4,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import { addMapsProspect, refreshMapsLists } from "@/app/maps-actions";
 import { Modal, ProspectStatusSelect } from "@/components/ProspectStatus";
 import { MAPS_CATEGORIES } from "@/lib/prospects/maps/categories";
-import { MAPS_COUNTRIES, type MapsCountry } from "@/lib/prospects/maps/zones";
+import { CONTACT_COUNTRIES, MAPS_ORIGINS } from "@/lib/prospects/maps/origins";
 import { REQUIRED_FEEDBACK, STATUSES } from "@/lib/prospects/taxonomy";
 
 /** Statut d'un établissement, modifiable directement dans le tableau (signal / objection demandé pour Démo / Perdu). */
@@ -132,16 +132,24 @@ function AddMapsProspectForm({ lists, defaultListId, onDone }: { lists: { id: st
         <label className="block space-y-1">
           <span className="label">Pays</span>
           <select name="country" value={country} onChange={(e) => setCountry(e.target.value)} className="input">
-            {(Object.keys(MAPS_COUNTRIES) as MapsCountry[]).map((c) => <option key={c} value={c}>{MAPS_COUNTRIES[c].label}</option>)}
+            {CONTACT_COUNTRIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
           </select>
         </label>
       </div>
-      <label className="block space-y-1">
-        <span className="label">Statut</span>
-        <select name="status" defaultValue="new" className="input">
-          {STATUSES.filter((s) => !REQUIRED_FEEDBACK[s.key]).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </select>
-      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block space-y-1">
+          <span className="label">Source</span>
+          <select name="origin" defaultValue="autre" className="input">
+            {MAPS_ORIGINS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+          </select>
+        </label>
+        <label className="block space-y-1">
+          <span className="label">Statut</span>
+          <select name="status" defaultValue="new" className="input">
+            {STATUSES.filter((s) => !REQUIRED_FEEDBACK[s.key]).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          </select>
+        </label>
+      </div>
       {state?.error && <p className="rounded-xl bg-bad-bg p-2.5 text-sm text-bad">{state.error}</p>}
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onDone} className="btn btn-ghost">Annuler</button>
