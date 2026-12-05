@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONNECTORS, DEFAULT_ORDER, DISCOVERY_PROVIDERS, dailyAllowance } from "../src/lib/prospects/maps/connectors-meta";
+import { CONNECTORS, DEFAULT_ORDER, DISCOVERY_PROVIDERS, dailyAllowance, isQuotaMessage } from "../src/lib/prospects/maps/connectors-meta";
 
 describe("dailyAllowance", () => {
   it("étale l'offre gratuite sur les jours restants", () => {
@@ -30,5 +30,17 @@ describe("connecteurs", () => {
   });
   it("l'ordre par défaut couvre tous les connecteurs de découverte", () => {
     expect([...DEFAULT_ORDER].sort()).toEqual([...DISCOVERY_PROVIDERS].sort());
+  });
+});
+
+describe("isQuotaMessage", () => {
+  it("reconnaît un quota épuisé (bascule sur le connecteur suivant)", () => {
+    expect(isQuotaMessage("SerpApi 429 : Your account has run out of searches.")).toBe(true);
+    expect(isQuotaMessage("Bright Data 402 : insufficient balance")).toBe(true);
+    expect(isQuotaMessage("Google 429 : RESOURCE_EXHAUSTED")).toBe(true);
+  });
+  it("ne confond pas une panne avec un quota", () => {
+    expect(isQuotaMessage("Octoparse 401 : invalid api key")).toBe(false);
+    expect(isQuotaMessage("Bright Data 500 : Internal server error")).toBe(false);
   });
 });
