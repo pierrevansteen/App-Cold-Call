@@ -75,6 +75,7 @@ function parseList(form: FormData) {
       enrich_website: form.get("enrich_website") === "on",
       enrich_google: form.get("enrich_google") === "on",
       google_discovery: form.get("google_discovery") === "on",
+      phone_only: form.get("phone_only") === "on",
       source_order: parseSourceOrder(String(form.get("source_order") ?? "")),
     },
   } as const;

@@ -56,6 +56,7 @@ export interface MapsList {
   enrich_website: boolean;
   enrich_google: boolean;
   google_discovery: boolean;
+  phone_only?: boolean; // ne garder que les établissements avec téléphone
   last_run_at?: string | null;
   last_discovery_at?: string | null;
   priority?: number;
@@ -423,7 +424,7 @@ export async function runMapsList(list: MapsList, db: SB = supabaseAdmin(), opts
             await google.fail(e);
             return [];
           });
-          for (const p of places) if (!found.has(`g:${p.place_id}`)) found.set(`g:${p.place_id}`, fromGoogle(p, key, z.region));
+          for (const p of places) if (!found.has(`g:${p.place_id}`) && (!list.phone_only || p.phone)) found.set(`g:${p.place_id}`, fromGoogle(p, key, z.region));
           googleFallback += places.length;
         }
     }
@@ -723,6 +724,7 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
           if (patch.phone) completed++;
           continue;
         }
+        if (list.phone_only && !p.phone) continue; // liste « avec téléphone uniquement »
         fresh.set(p.place_id, fromPlace(p, key, region, provider));
       }
     };
@@ -852,7 +854,39 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
 const RESEARCH_AFTER_DAYS = 30; // une liste « Completed » est re-cherchée chaque mois (nouveaux établissements)
 
 /** Une liste est « Completed » quand tout est cherché, enrichi et (si un connecteur de découverte est branché) découvert. */
+/**
+ * Liste « avec téléphone uniquement » : retire les établissements trouvés automatiquement pour lesquels aucune source
+ * (OpenStreetMap, site web, Google, connecteurs) n'a donné de téléphone, une fois leur recherche de coordonnées terminée.
+ * Les fiches déjà travaillées (statut autre que « Nouveau ») ou ajoutées à la main sont conservées ;
+ * une fiche partagée avec une autre liste quitte seulement celle-ci.
+ */
+async function prunePhoneless(db: SB, list: MapsList) {
+  if (!list.phone_only) return 0;
+  let removed = 0;
+  for (;;) {
+    const { data } = await db
+      .from("maps_prospects")
+      .select("id,list_ids")
+      .eq("workspace_id", list.workspace_id)
+      .contains("list_ids", [list.id])
+      .is("phone", null)
+      .eq("origin", "scraping")
+      .eq("status", "new")
+      .in("enrich_status", ["done", "failed", "skipped"])
+      .limit(500);
+    if (!data?.length) break;
+    const solo = data.filter((r) => (r.list_ids as string[]).length <= 1).map((r) => r.id);
+    if (solo.length) await db.from("maps_prospects").delete().in("id", solo);
+    for (const r of data.filter((r) => (r.list_ids as string[]).length > 1))
+      await db.from("maps_prospects").update({ list_ids: (r.list_ids as string[]).filter((x) => x !== list.id) }).eq("id", r.id);
+    removed += data.length;
+    if (data.length < 500) break;
+  }
+  return removed;
+}
+
 async function refreshCompletion(db: SB, list: MapsList, discoveryConnected: boolean) {
+  await prunePhoneless(db, list);
   const { data: fresh } = await db.from("maps_lists").select("last_run_at,last_discovery_at,completed_at,google_discovery").eq("id", list.id).single();
   if (!fresh?.last_run_at) return false;
   const { count: pending } = await db.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", list.workspace_id).contains("list_ids", [list.id]).eq("enrich_status", "pending");

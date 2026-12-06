@@ -16,6 +16,7 @@ export interface MapsListRow {
   enrich_website: boolean;
   enrich_google: boolean;
   google_discovery: boolean;
+  phone_only: boolean;
   active: boolean;
   last_run_at: string | null;
   last_run_new: number | null;

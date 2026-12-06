@@ -17,6 +17,7 @@ export type MapsListInput = {
   enrich_website: boolean;
   enrich_google: boolean;
   google_discovery: boolean;
+  phone_only?: boolean;
   source_order?: string[] | null; // null = ordre du pays
 };
 
@@ -135,6 +136,17 @@ export function MapsListForm({
           })}
         </div>
       </div>
+
+      <label className="flex items-start gap-2 rounded-xl bg-softer p-4 text-sm">
+        <input type="checkbox" name="phone_only" defaultChecked={initial?.phone_only ?? false} className="mt-0.5" />
+        <span>
+          <span className="font-semibold">Uniquement les établissements avec un numéro de téléphone</span>
+          <span className="block text-xs text-muted">
+            Les établissements sans téléphone sur Google Maps ne sont pas ajoutés. Ceux trouvés sur OpenStreetMap sans téléphone sont d&apos;abord cherchés
+            (site web, Google Maps), puis retirés de la liste si aucun numéro n&apos;est trouvé. Les fiches déjà travaillées ou ajoutées à la main restent.
+          </span>
+        </span>
+      </label>
 
       <fieldset className="space-y-2 rounded-xl bg-softer p-4 text-sm">
         <legend className="sr-only">Coordonnées manquantes</legend>
