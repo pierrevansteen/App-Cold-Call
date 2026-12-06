@@ -61,7 +61,7 @@ export interface MapsList {
   priority?: number;
   completed_at?: string | null;
   active?: boolean;
-  source_first?: string | null;
+  source_order?: string[] | null;
   discovery_state?: DiscoveryState | null;
 }
 
@@ -256,19 +256,21 @@ export class ConnectorBudget {
   }
 }
 
-/** OpenStreetMap est utilisé pour ce pays (coché dans « Priorité des connecteurs », ou pays jamais réglé). */
-export async function osmEnabled(db: SB, workspaceId: string, country: string) {
-  const { data } = await db.from("maps_settings").select("source_order").eq("workspace_id", workspaceId).maybeSingle();
-  const o = ((data?.source_order ?? {}) as Record<string, string[]>)[country];
-  return !o || o.includes("osm");
+/** Sources d'une liste : son propre ordre si elle en a un, sinon celui de son pays, sinon tout dans l'ordre par défaut. */
+async function listSources(db: SB, list: Pick<MapsList, "workspace_id" | "country" | "source_order">): Promise<string[]> {
+  if (list.source_order) return list.source_order;
+  const { data } = await db.from("maps_settings").select("source_order").eq("workspace_id", list.workspace_id).maybeSingle();
+  return ((data?.source_order ?? {}) as Record<string, string[]>)[list.country] ?? ["osm", ...DEFAULT_ORDER];
 }
 
-/** Ordre des connecteurs de découverte : connecteur prioritaire de la liste, puis ordre du pays (Réglages › Intégrations). */
-export async function discoveryOrder(db: SB, workspaceId: string, country: string, first?: string | null): Promise<DiscoveryProvider[]> {
-  const { data } = await db.from("maps_settings").select("source_order").eq("workspace_id", workspaceId).maybeSingle();
-  const byCountry = (data?.source_order ?? {}) as Record<string, string[]>;
-  const base = (byCountry[country] ?? DEFAULT_ORDER).filter(isDiscoveryProvider);
-  return first && isDiscoveryProvider(first) ? [first, ...base.filter((p) => p !== first)] : base;
+/** OpenStreetMap est utilisé par cette liste (coché dans ses sources, ou dans celles de son pays). */
+export async function osmEnabled(db: SB, list: Pick<MapsList, "workspace_id" | "country" | "source_order">) {
+  return (await listSources(db, list)).includes("osm");
+}
+
+/** Connecteurs de découverte de la liste, dans l'ordre (les sources décochées sont exclues). */
+export async function discoveryOrder(db: SB, list: Pick<MapsList, "workspace_id" | "country" | "source_order">): Promise<DiscoveryProvider[]> {
+  return (await listSources(db, list)).filter(isDiscoveryProvider);
 }
 
 // ───────────── 1. Recherche OpenStreetMap (et bascule Google) ─────────────
@@ -347,7 +349,7 @@ export async function runMapsList(list: MapsList, db: SB = supabaseAdmin()) {
 
   // Zones : communes si renseignées (plus précis), sinon provinces / régions de la liste blanche.
   // OpenStreetMap décoché pour ce pays : aucune recherche OpenStreetMap, les connecteurs prennent tout en charge.
-  const useOsm = await osmEnabled(db, list.workspace_id, list.country);
+  const useOsm = await osmEnabled(db, list);
   const zones: { selector: string | null; region: string | null; label: string }[] = [];
   if (!useOsm) {
     // rien : la découverte par connecteurs démarre dès cette recherche enregistrée
@@ -645,7 +647,7 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
     const { count: pending } = await db.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).contains("list_ids", [list.id]).eq("enrich_status", "pending").is("enriched_at", null);
     if (pending) continue; // la zone n'est pas encore épuisée
 
-    const order = await discoveryOrder(db, workspaceId, list.country, list.source_first);
+    const order = await discoveryOrder(db, list);
     const prev = list.discovery_state ?? {};
     const state: Required<DiscoveryState> = prev.run === list.last_run_at ? { run: prev.run, done: { ...(prev.done ?? {}) }, jobs: { ...(prev.jobs ?? {}) } } : { run: list.last_run_at, done: {}, jobs: {} };
 

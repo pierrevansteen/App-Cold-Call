@@ -5,6 +5,7 @@ import { MAPS_COUNTRIES, zoneLabel } from "@/lib/prospects/maps/zones";
 import { getMapsSourceStatus, mapsListProgress, type MapsListRow } from "@/lib/prospects/maps/data";
 import { MapsRefreshButton } from "../../prospects-maps/MapsClient";
 import { MapsListForm } from "./MapsListForm";
+import { CONNECTORS, DISCOVERY_LABEL, isDiscoveryProvider, type ConnectorId, type DiscoveryProvider } from "@/lib/prospects/maps/connectors-meta";
 import { MapsListActions, MapsPriorityButtons } from "./MapsListActions";
 
 /** Listes « Maps » (Réglages › Listes de prospection), sous les listes Recrutement. */
@@ -26,7 +27,18 @@ export async function MapsLists({ wsId, lists, sp }: { wsId: string; lists: Maps
         </p>
       </section>
       {sp.maps === "ok" && <p className="rounded-xl bg-good-bg p-3 text-sm text-good">Liste Maps enregistrée. La recherche tourne en arrière-plan : les établissements arrivent dans Prospects - Maps d&apos;ici quelques minutes.</p>}
-      {showForm && <MapsListForm key={editing?.id ?? "new"} initial={editing} googleConnected={!!sources?.google} />}
+      {showForm && (
+        <MapsListForm
+          key={editing?.id ?? "new"}
+          initial={editing}
+          googleConnected={!!sources?.google}
+          countryOrder={sources?.order ?? {}}
+          connected={[
+            ...(sources?.google ? (["google_places"] as DiscoveryProvider[]) : []),
+            ...(sources ? (Object.keys(sources.connectors) as ConnectorId[]).filter((id) => sources.connectors[id] && CONNECTORS[id].discovery).map((id) => id as DiscoveryProvider) : []),
+          ]}
+        />
+      )}
 
       {lists.map((l, i) => {
         const pr = progress[l.id];
@@ -60,6 +72,12 @@ export async function MapsLists({ wsId, lists, sp }: { wsId: string; lists: Maps
                 ]
                   .filter(Boolean)
                   .join(" · ")}
+              </div>
+              <div className="mt-0.5 text-xs text-muted">
+                Sources :{" "}
+                {l.source_order
+                  ? [...(l.source_order.includes("osm") ? ["OpenStreetMap"] : []), ...l.source_order.filter(isDiscoveryProvider).map((p) => DISCOVERY_LABEL[p])].join(" → ") || "aucune"
+                  : `ordre du pays (${MAPS_COUNTRIES[l.country]?.label ?? l.country})`}
               </div>
               </div>
             </div>
