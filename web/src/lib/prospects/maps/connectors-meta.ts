@@ -82,3 +82,9 @@ export function dailyAllowance(monthly: number, usedMonth: number, usedToday: nu
 
 /** Message d'erreur d'un service signifiant « quota / crédits épuisés » (et non une panne). */
 export const isQuotaMessage = (m: string) => /\b(402|429)\b|quota|rate.?limit|credits?\b|run out|ran out|insufficient|exceeded|RESOURCE_EXHAUSTED|limit reached/i.test(m);
+
+/** Source d'une liste : OpenStreetMap ou un connecteur de découverte. */
+export type SourceKey = "osm" | DiscoveryProvider;
+export const SOURCE_LABEL: Record<SourceKey, string> = { osm: "OpenStreetMap", ...DISCOVERY_LABEL };
+export const ALL_SOURCES: SourceKey[] = ["osm", ...DEFAULT_ORDER];
+export const isSourceKey = (p: string): p is SourceKey => p === "osm" || isDiscoveryProvider(p);

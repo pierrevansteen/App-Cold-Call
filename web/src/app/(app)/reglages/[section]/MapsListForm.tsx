@@ -158,7 +158,8 @@ export function MapsListForm({
         <legend className="sr-only">Sources de cette liste</legend>
         <div className="font-semibold">Sources de cette liste</div>
         <p className="text-xs text-muted">
-          Chaque recherche (zone × catégorie) est faite par la première source cochée ; quand elle a atteint son quota ou ne répond pas, la suivante prend le relais, et ainsi de suite.
+          Les sources cochées travaillent dans l&apos;ordre : les connecteurs se relaient quand l&apos;un a atteint son quota ou ne répond pas ;
+          OpenStreetMap (sans quota) cherche toute la zone quand vient son tour, et les sources placées après lui complètent.
         </p>
         <input type="hidden" name="source_order" value={ownOrder ? JSON.stringify(fromSelection(shown)) : ""} />
         <label className="flex items-center gap-2">

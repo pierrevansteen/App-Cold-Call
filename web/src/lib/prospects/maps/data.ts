@@ -3,7 +3,7 @@ import { isDemo, supabaseAdmin, supabaseServer } from "../../supabase/server";
 import type { MapsCountry } from "./zones";
 import type { MapsOrigin } from "./origins";
 import { GOOGLE_MONTHLY_LIMIT } from "./engine";
-import { CONNECTORS, isDiscoveryProvider, type ConnectorId } from "./connectors";
+import { CONNECTORS, isSourceKey, type ConnectorId } from "./connectors";
 
 export interface MapsListRow {
   id: string;
@@ -125,7 +125,7 @@ export interface MapsSourceStatus {
   google: { connected: boolean; used: number; limit: number; lastError: string | null; lastErrorAt: string | null } | null;
   connectors: Record<ConnectorId, { used: number; limit: number; lastError: string | null; lastErrorAt: string | null; lastOkAt: string | null } | null>;
   /** Ordre des connecteurs de découverte par pays (ordre par défaut si non réglé). */
-  order: Record<string, string[]>; // "osm" en tête si OpenStreetMap est utilisé, puis les connecteurs
+  order: Record<string, string[]>; // sources cochées dans l'ordre (OpenStreetMap à n'importe quelle place)
 
 }
 
@@ -158,7 +158,7 @@ export async function getMapsSourceStatus(wsId: string): Promise<MapsSourceStatu
       }),
     ) as MapsSourceStatus["connectors"],
     order: Object.fromEntries(
-      Object.entries((settings?.source_order ?? {}) as Record<string, string[]>).map(([k, v]) => [k, v.filter((p) => p === "osm" || isDiscoveryProvider(p))]),
+      Object.entries((settings?.source_order ?? {}) as Record<string, string[]>).map(([k, v]) => [k, v.filter(isSourceKey)]),
     ),
   };
 }

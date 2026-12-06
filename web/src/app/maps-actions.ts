@@ -12,7 +12,7 @@ import { autoSourceWorkspace, runMapsList, type MapsList } from "@/lib/prospects
 import { testOsmConnection } from "@/lib/prospects/maps/osm";
 import { testGoogleKey } from "@/lib/prospects/maps/google";
 import { isContactCountry, isMapsOrigin } from "@/lib/prospects/maps/origins";
-import { CONNECTORS, isDiscoveryProvider, testConnector, type ConnectorId, type DiscoveryProvider } from "@/lib/prospects/maps/connectors";
+import { CONNECTORS, isSourceKey, testConnector, type ConnectorId } from "@/lib/prospects/maps/connectors";
 
 type Result = { ok?: boolean; error?: string; message?: string } | null;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -280,8 +280,7 @@ function parseSourceOrder(raw: string): string[] | null {
   try {
     const arr = JSON.parse(raw) as unknown;
     if (!Array.isArray(arr)) return null;
-    const clean = [...new Set(arr.map(String))].filter((p) => p === "osm" || isDiscoveryProvider(p));
-    return [...clean.filter((p) => p === "osm"), ...clean.filter((p) => p !== "osm")];
+    return [...new Set(arr.map(String))].filter(isSourceKey);
   } catch {
     return null;
   }
@@ -310,13 +309,13 @@ export async function saveMapsConnector(_prev: Result, form: FormData): Promise<
   }
 }
 
-/** Ordre des connecteurs de découverte pour un pays (les connecteurs absents de la liste ne servent pas pour ce pays). */
+/** Ordre des sources pour un pays (les sources absentes de la liste ne servent pas pour ce pays). */
 export async function saveMapsSourceOrder(country: string, order: string[]): Promise<Result> {
   try {
     const v = await admin();
     if (!isMapsCountry(country)) return { error: "Pays inconnu." };
-    // "osm" en tête quand OpenStreetMap est utilisé pour ce pays, puis les connecteurs de découverte dans l'ordre
-    const clean = [...(order.includes("osm") ? ["osm"] : []), ...([...new Set(order)].filter(isDiscoveryProvider) as DiscoveryProvider[])];
+    // Sources cochées, dans l'ordre choisi (OpenStreetMap compris, à n'importe quelle place)
+    const clean = [...new Set(order)].filter(isSourceKey);
     const sb = supabaseAdmin();
     const { data } = await sb.from("maps_settings").select("source_order").eq("workspace_id", v.workspace.id).maybeSingle();
     const source_order = { ...((data?.source_order as Record<string, string[]>) ?? {}), [country]: clean };

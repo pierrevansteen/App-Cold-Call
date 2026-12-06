@@ -70,6 +70,7 @@ interface DiscoveryState {
   run?: string; // last_run_at de la recherche OpenStreetMap concernée
   done?: Record<string, string>; // « zone|catégorie » → connecteur qui l'a traitée
   jobs?: Record<string, { p: DiscoveryProvider; id: string; at: string; reserved: number }>; // collectes asynchrones en cours
+  osm?: string; // run pour lequel OpenStreetMap a complété (quand il est placé après des connecteurs)
 }
 
 const MAX_PER_RUN = 5000; // garde-fou par exécution de liste
@@ -263,14 +264,21 @@ async function listSources(db: SB, list: Pick<MapsList, "workspace_id" | "countr
   return ((data?.source_order ?? {}) as Record<string, string[]>)[list.country] ?? ["osm", ...DEFAULT_ORDER];
 }
 
-/** OpenStreetMap est utilisé par cette liste (coché dans ses sources, ou dans celles de son pays). */
-export async function osmEnabled(db: SB, list: Pick<MapsList, "workspace_id" | "country" | "source_order">) {
-  return (await listSources(db, list)).includes("osm");
-}
-
-/** Connecteurs de découverte de la liste, dans l'ordre (les sources décochées sont exclues). */
-export async function discoveryOrder(db: SB, list: Pick<MapsList, "workspace_id" | "country" | "source_order">): Promise<DiscoveryProvider[]> {
-  return (await listSources(db, list)).filter(isDiscoveryProvider);
+/**
+ * Plan de recherche d'une liste, selon la place d'OpenStreetMap dans ses sources :
+ * - `before` : connecteurs (branchés) placés au-dessus d'OpenStreetMap → cherchent d'abord ;
+ * - OpenStreetMap (sans quota) cherche ensuite toute la zone ;
+ * - `after` : connecteurs placés en dessous → complètent.
+ * OpenStreetMap « en tête » (aucun connecteur branché au-dessus) : il cherche dès le lancement de la liste.
+ */
+export async function sourcePlan(db: SB, list: Pick<MapsList, "workspace_id" | "country" | "source_order">, connected?: (p: DiscoveryProvider) => boolean) {
+  const sources = await listSources(db, list);
+  const i = sources.indexOf("osm");
+  const providers = sources.filter(isDiscoveryProvider);
+  const osm = i >= 0;
+  const before = osm ? sources.slice(0, i).filter(isDiscoveryProvider).filter((p) => !connected || connected(p)) : [];
+  const after = osm ? sources.slice(i + 1).filter(isDiscoveryProvider) : providers;
+  return { osm, osmFirst: osm && before.length === 0, before, after, providers };
 }
 
 // ───────────── 1. Recherche OpenStreetMap (et bascule Google) ─────────────
@@ -336,7 +344,11 @@ const fromPlace = (p: AnyPlace, category: string, region: string | null, provide
 const fromGoogle = (p: GooglePlace, category: string, region: string | null) => fromPlace(p, category, region);
 
 /** Exécute une liste : OpenStreetMap, bascule Google si besoin, enregistrement sans doublons. */
-export async function runMapsList(list: MapsList, db: SB = supabaseAdmin()) {
+/**
+ * Recherche OpenStreetMap d'une liste. `complement` : OpenStreetMap passe après des connecteurs (sa place dans les
+ * sources) : les établissements déjà trouvés sont complétés au lieu d'être dupliqués, et la date de recherche ne bouge pas.
+ */
+export async function runMapsList(list: MapsList, db: SB = supabaseAdmin(), opts: { complement?: boolean } = {}) {
   const osmRow = await getIntegration(db, list.workspace_id, "osm");
   const endpoint = (osmRow?.config?.endpoint as string | null | undefined) ?? null;
   const google = await GoogleBudget.load(db, list.workspace_id);
@@ -348,8 +360,10 @@ export async function runMapsList(list: MapsList, db: SB = supabaseAdmin()) {
   const fallback: { label: string; region: string | null }[] = [];
 
   // Zones : communes si renseignées (plus précis), sinon provinces / régions de la liste blanche.
-  // OpenStreetMap décoché pour ce pays : aucune recherche OpenStreetMap, les connecteurs prennent tout en charge.
-  const useOsm = await osmEnabled(db, list);
+  // OpenStreetMap décoché, ou placé après des connecteurs branchés : pas de recherche OpenStreetMap maintenant
+  // (les connecteurs prennent la main ; OpenStreetMap complétera à son tour, via discoverExhaustedLists).
+  const src = opts.complement ? null : await loadDiscoverySources(db, list.workspace_id);
+  const useOsm = opts.complement || (await sourcePlan(db, list, src?.connected)).osmFirst;
   const zones: { selector: string | null; region: string | null; label: string }[] = [];
   if (!useOsm) {
     // rien : la découverte par connecteurs démarre dès cette recherche enregistrée
@@ -396,7 +410,9 @@ export async function runMapsList(list: MapsList, db: SB = supabaseAdmin()) {
 
   // OpenStreetMap en panne pour une ou plusieurs zones : avertissement + bascule Google Places sur ces zones
   let googleFallback = 0;
-  if (osmErrors.length) {
+  if (osmErrors.length && opts.complement) {
+    await setSourceHealth(db, list.workspace_id, "osm", osmErrors[0]); // en complément : les connecteurs suivants prendront le relais
+  } else if (osmErrors.length) {
     const what = `OpenStreetMap ne répond pas (${[...new Set(osmErrors)].join(" · ")})`;
     await setSourceHealth(db, list.workspace_id, "osm", osmErrors[0]);
     if (google.available) {
@@ -419,9 +435,32 @@ export async function runMapsList(list: MapsList, db: SB = supabaseAdmin()) {
     await setSourceHealth(db, list.workspace_id, "osm", null);
   }
 
+  if (opts.complement && found.size) {
+    // Établissement déjà trouvé par un connecteur (même nom, à moins de 200 m) : on complète au lieu d'ajouter
+    const known: { id: string; name: string; lat: number | null; lon: number | null; phone: string | null; email: string | null; website: string | null }[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data } = await db.from("maps_prospects").select("id,name,lat,lon,phone,email,website").eq("workspace_id", list.workspace_id).contains("list_ids", [list.id]).is("osm_id", null).range(from, from + 999);
+      known.push(...(data ?? []));
+      if (!data || data.length < 1000) break;
+    }
+    const byName = new Map<string, typeof known>();
+    for (const k of known) byName.set(norm(k.name), [...(byName.get(norm(k.name)) ?? []), k]);
+    for (const [id, f] of found) {
+      const twin = byName.get(norm(f.name))?.find((k) => near(k, f));
+      if (!twin) continue;
+      const patch: Record<string, unknown> = { osm_id: f.osm_id };
+      if (!twin.phone && f.phone) Object.assign(patch, { phone: f.phone, phone_source: "osm" });
+      if (!twin.email && f.email) Object.assign(patch, { email: f.email, email_source: "osm" });
+      if (!twin.website && f.website) patch.website = f.website;
+      await db.from("maps_prospects").update(patch).eq("id", twin.id);
+      found.delete(id);
+    }
+  }
+
   const { created, total } = await saveFound(db, list, [...found.values()]);
   await google.save();
   await google.warnIfExhausted();
+  if (opts.complement) return { total, created };
 
   const notes = [
     found.size >= MAX_PER_RUN && `Limite de ${MAX_PER_RUN} établissements atteinte : affinez par département ou commune.`,
@@ -647,9 +686,14 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
     const { count: pending } = await db.from("maps_prospects").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).contains("list_ids", [list.id]).eq("enrich_status", "pending").is("enriched_at", null);
     if (pending) continue; // la zone n'est pas encore épuisée
 
-    const order = await discoveryOrder(db, list);
+    const plan = await sourcePlan(db, list, src.connected);
     const prev = list.discovery_state ?? {};
-    const state: Required<DiscoveryState> = prev.run === list.last_run_at ? { run: prev.run, done: { ...(prev.done ?? {}) }, jobs: { ...(prev.jobs ?? {}) } } : { run: list.last_run_at, done: {}, jobs: {} };
+    const state: DiscoveryState & Required<Pick<DiscoveryState, "run" | "done" | "jobs">> =
+      prev.run === list.last_run_at ? { run: prev.run, done: { ...(prev.done ?? {}) }, jobs: { ...(prev.jobs ?? {}) }, osm: prev.osm } : { run: list.last_run_at, done: {}, jobs: {} };
+    // OpenStreetMap placé après des connecteurs : seuls ceux du dessus travaillent tant qu'il n'a pas complété
+    const osmPending = plan.osm && !plan.osmFirst && state.osm !== state.run;
+    const order = osmPending ? plan.before : [...plan.before, ...plan.after];
+    let osmTurn = false; // les connecteurs du dessus n'ont plus de quota : c'est au tour d'OpenStreetMap
 
     // Fiches déjà connues de la liste (pour éviter les doublons)
     const existing: { id: string; name: string; lat: number | null; lon: number | null; phone: string | null; email: string | null; website: string | null; google_place_id: string | null }[] = [];
@@ -769,12 +813,30 @@ export async function discoverExhaustedLists(workspaceId: string, opts: { deadli
             else await budget.fail(e);
           }
         }
-        if (!handled) waiting = true; // aucun connecteur disponible : reprise à la prochaine exécution (demain, ou le mois suivant)
+        if (!handled) {
+          waiting = true; // aucun connecteur disponible : reprise à la prochaine exécution (demain, ou le mois suivant)
+          if (osmPending) osmTurn = true;
+        }
       }
 
     const { created } = await saveFound(db, list, [...fresh.values()]);
     discovered += created;
-    const finished = !waiting && !Object.keys(state.jobs).length;
+    // Tour d'OpenStreetMap : les connecteurs du dessus ont tout fait, ou n'ont plus de quota
+    const allDone = !waiting && !Object.keys(state.jobs).length;
+    if (osmPending && (allDone || osmTurn) && Date.now() < opts.deadline - 60_000) {
+      try {
+        const r = await runMapsList(list, db, { complement: true });
+        discovered += r.created;
+        state.osm = state.run;
+        if (plan.after.length && !allDone) waiting = true; // les connecteurs du dessous reprennent à la prochaine exécution
+      } catch (e) {
+        console.error("OSM complement", list.id, errMsg(e));
+        waiting = true;
+      }
+    } else if (osmPending) {
+      waiting = true;
+    }
+    const finished = !waiting && !Object.keys(state.jobs).length && (!plan.osm || plan.osmFirst || state.osm === state.run);
     await db
       .from("maps_lists")
       .update({ discovery_state: state, ...(finished ? { last_discovery_at: new Date().toISOString() } : {}) })

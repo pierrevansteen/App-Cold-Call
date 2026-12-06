@@ -1,7 +1,7 @@
 "use client";
 import { useActionState, useState, useTransition } from "react";
 import { connectOsm, removeMapsSource, saveGooglePlaces, saveMapsConnector, saveMapsSourceOrder } from "@/app/maps-actions";
-import { CONNECTORS, DEFAULT_ORDER, DISCOVERY_LABEL, DISCOVERY_PROVIDERS, type ConnectorId, type DiscoveryProvider } from "@/lib/prospects/maps/connectors-meta";
+import { ALL_SOURCES, CONNECTORS, SOURCE_LABEL, isSourceKey, type ConnectorId, type DiscoveryProvider, type SourceKey } from "@/lib/prospects/maps/connectors-meta";
 import { MAPS_COUNTRIES, type MapsCountry } from "@/lib/prospects/maps/zones";
 
 type Status = import("@/lib/prospects/maps/data").MapsSourceStatus;
@@ -158,49 +158,40 @@ export function ConnectorCard({ id, status, admin }: { id: ConnectorId; status: 
   );
 }
 
-/** Ordre et sélection des sources : OpenStreetMap (toujours en premier) puis les connecteurs, dans l'ordre choisi. */
-export type SourceSelection = { osm: boolean; list: DiscoveryProvider[] };
+/** Sources cochées, dans l'ordre (OpenStreetMap compris, à n'importe quelle place). */
+export type SourceSelection = SourceKey[];
 
-/** Réglage enregistré (["osm", "serpapi", …]) → sélection ; absent = tout, dans l'ordre par défaut. */
-export function toSelection(order: string[] | null | undefined): SourceSelection {
-  if (!order) return { osm: true, list: DEFAULT_ORDER };
-  return { osm: order.includes("osm"), list: order.filter((p): p is DiscoveryProvider => DISCOVERY_PROVIDERS.includes(p as DiscoveryProvider)) };
-}
-export const fromSelection = (s: SourceSelection) => [...(s.osm ? ["osm"] : []), ...s.list];
+/** Réglage enregistré → sélection ; absent = toutes les sources, dans l'ordre par défaut. */
+export const toSelection = (order: string[] | null | undefined): SourceSelection => (order ? order.filter(isSourceKey) : ALL_SOURCES);
+export const fromSelection = (s: SourceSelection) => s;
 
 /** Liste ordonnée de sources avec cases à cocher et flèches (pays ou liste). */
 export function SourceOrderEditor({ value, onChange, connected, disabled }: { value: SourceSelection; onChange: (v: SourceSelection) => void; connected: DiscoveryProvider[]; disabled?: boolean }) {
-  const off = DISCOVERY_PROVIDERS.filter((p) => !value.list.includes(p));
-  const move = (p: DiscoveryProvider, dir: -1 | 1) => {
-    const l = [...value.list];
+  const off = ALL_SOURCES.filter((p) => !value.includes(p));
+  const move = (p: SourceKey, dir: -1 | 1) => {
+    const l = [...value];
     const i = l.indexOf(p);
     const j = i + dir;
     if (i < 0 || j < 0 || j >= l.length) return;
     [l[i], l[j]] = [l[j], l[i]];
-    onChange({ ...value, list: l });
+    onChange(l);
   };
-  const toggle = (p: DiscoveryProvider) => onChange({ ...value, list: value.list.includes(p) ? value.list.filter((x) => x !== p) : [...value.list, p] });
+  const toggle = (p: SourceKey) => onChange(value.includes(p) ? value.filter((x) => x !== p) : [...value, p]);
   return (
     <ol className="space-y-1.5">
-      <li className={`flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm ${value.osm ? "" : "opacity-60"}`}>
-        <input type="checkbox" checked={value.osm} disabled={disabled} onChange={() => onChange({ ...value, osm: !value.osm })} aria-label="Utiliser OpenStreetMap" />
-        <span className="w-5 text-muted">{value.osm ? 1 : "–"}</span>
-        <span className="flex-1 font-medium">OpenStreetMap</span>
-        <span className="chip bg-soft text-muted">toujours en premier · illimité</span>
-      </li>
-      {[...value.list, ...off].map((p) => {
-        const on = value.list.includes(p);
-        const rank = value.list.indexOf(p);
+      {[...value, ...off].map((p) => {
+        const on = value.includes(p);
+        const rank = value.indexOf(p);
         return (
           <li key={p} className={`flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm ${on ? "" : "opacity-60"}`}>
-            <input type="checkbox" checked={on} disabled={disabled} onChange={() => toggle(p)} aria-label={`Utiliser ${DISCOVERY_LABEL[p]}`} />
-            <span className="w-5 text-muted">{on ? rank + 1 + (value.osm ? 1 : 0) : "–"}</span>
-            <span className="flex-1 font-medium">{DISCOVERY_LABEL[p]}</span>
-            {!connected.includes(p) && <span className="chip bg-soft text-muted">non connecté</span>}
+            <input type="checkbox" checked={on} disabled={disabled} onChange={() => toggle(p)} aria-label={`Utiliser ${SOURCE_LABEL[p]}`} />
+            <span className="w-5 text-muted">{on ? rank + 1 : "–"}</span>
+            <span className="flex-1 font-medium">{SOURCE_LABEL[p]}</span>
+            {p === "osm" ? <span className="chip bg-soft text-muted">gratuit · illimité</span> : !connected.includes(p) && <span className="chip bg-soft text-muted">non connecté</span>}
             {!disabled && on && (
               <>
                 <button type="button" onClick={() => move(p, -1)} disabled={rank === 0} className="px-1 text-muted hover:text-cta disabled:opacity-30" aria-label="Monter">↑</button>
-                <button type="button" onClick={() => move(p, 1)} disabled={rank === value.list.length - 1} className="px-1 text-muted hover:text-cta disabled:opacity-30" aria-label="Descendre">↓</button>
+                <button type="button" onClick={() => move(p, 1)} disabled={rank === value.length - 1} className="px-1 text-muted hover:text-cta disabled:opacity-30" aria-label="Descendre">↓</button>
               </>
             )}
           </li>
@@ -221,9 +212,9 @@ export function SourcePriorityCard({ order, connected, admin }: { order: Status[
     <div className="rounded-2xl border border-line p-4">
       <div className="font-semibold">Priorité des connecteurs par pays</div>
       <p className="text-xs text-muted">
-        Ordre utilisé par défaut par les listes de ce pays (une liste peut avoir le sien : Réglages › Listes). OpenStreetMap passe toujours en premier (gratuit et sans limite).
-        Ensuite, chaque recherche (zone × catégorie) est faite par le premier connecteur de la liste : quand il a atteint son quota (du jour ou du mois) ou ne répond pas,
-        le suivant prend le relais, et ainsi de suite. Décochez une source pour ne pas l&apos;utiliser.
+        Ordre utilisé par défaut par les listes de ce pays (une liste peut avoir le sien : Réglages › Listes). Les sources travaillent dans cet ordre :
+        les connecteurs se relaient (quand l&apos;un a atteint son quota du jour ou du mois, ou ne répond pas, le suivant reprend la recherche) ;
+        OpenStreetMap, sans quota, cherche toute la zone quand vient son tour et les sources placées après lui complètent. Décochez une source pour ne pas l&apos;utiliser.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {(Object.keys(MAPS_COUNTRIES) as MapsCountry[]).map((c) => (
