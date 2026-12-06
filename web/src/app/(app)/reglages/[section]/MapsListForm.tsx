@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useActionState, useMemo, useState } from "react";
 import { saveMapsList } from "@/app/maps-actions";
 import { MAPS_COUNTRIES, ZONES, type MapsCountry } from "@/lib/prospects/maps/zones";
-import { DISCOVERY_LABEL, DISCOVERY_PROVIDERS } from "@/lib/prospects/maps/connectors-meta";
+import { type DiscoveryProvider } from "@/lib/prospects/maps/connectors-meta";
+import { SourceOrderEditor, fromSelection, toSelection, type SourceSelection } from "./MapsSourceCards";
 import { categoriesByGroup } from "@/lib/prospects/maps/categories";
 
 export type MapsListInput = {
@@ -16,16 +17,29 @@ export type MapsListInput = {
   enrich_website: boolean;
   enrich_google: boolean;
   google_discovery: boolean;
-  source_first?: string | null;
+  source_order?: string[] | null; // null = ordre du pays
 };
 
 /** Création / modification d'une liste Maps : pays → provinces ou régions → communes (option) → catégories. */
-export function MapsListForm({ initial, googleConnected }: { initial?: MapsListInput; googleConnected: boolean }) {
+export function MapsListForm({
+  initial,
+  googleConnected,
+  countryOrder = {},
+  connected = [],
+}: {
+  initial?: MapsListInput;
+  googleConnected: boolean;
+  countryOrder?: Record<string, string[]>;
+  connected?: DiscoveryProvider[];
+}) {
   const [state, action, pending] = useActionState(saveMapsList, null);
   const [country, setCountry] = useState<MapsCountry>(initial?.country ?? "be");
   const [regions, setRegions] = useState<string[]>(initial?.regions ?? []);
   const [cats, setCats] = useState<string[]>(initial?.categories ?? []);
   const [catFilter, setCatFilter] = useState("");
+  const [ownOrder, setOwnOrder] = useState(!!initial?.source_order);
+  const [sel, setSel] = useState<SourceSelection | null>(initial?.source_order ? toSelection(initial.source_order) : null);
+  const shown = sel ?? toSelection(countryOrder[country]);
   const groups = useMemo(() => categoriesByGroup(), []);
   const toggle = (set: React.Dispatch<React.SetStateAction<string[]>>, v: string) => set((s) => (s.includes(v) ? s.filter((x) => x !== v) : [...s, v]));
   const f = catFilter.trim().toLowerCase();
@@ -138,13 +152,31 @@ export function MapsListForm({ initial, googleConnected }: { initial?: MapsListI
           <input type="checkbox" name="google_discovery" defaultChecked={initial?.google_discovery ?? true} />
           3. Zone épuisée : chercher les établissements absents d&apos;OpenStreetMap avec les connecteurs Maps (dans leurs quotas gratuits)
         </label>
-        <label className="ml-6 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-muted">Connecteur prioritaire pour cette liste :</span>
-          <select name="source_first" defaultValue={initial?.source_first ?? ""} className="input h-8 w-auto py-0 pl-2 pr-8 text-xs">
-            <option value="">Ordre du pays (Réglages › Intégrations)</option>
-            {DISCOVERY_PROVIDERS.map((p) => <option key={p} value={p}>{DISCOVERY_LABEL[p]}</option>)}
-          </select>
+      </fieldset>
+
+      <fieldset className="space-y-3 rounded-xl bg-softer p-4 text-sm">
+        <legend className="sr-only">Sources de cette liste</legend>
+        <div className="font-semibold">Sources de cette liste</div>
+        <p className="text-xs text-muted">
+          Chaque recherche (zone × catégorie) est faite par la première source cochée ; quand elle a atteint son quota ou ne répond pas, la suivante prend le relais, et ainsi de suite.
+        </p>
+        <input type="hidden" name="source_order" value={ownOrder ? JSON.stringify(fromSelection(shown)) : ""} />
+        <label className="flex items-center gap-2">
+          <input type="radio" checked={!ownOrder} onChange={() => setOwnOrder(false)} />
+          Ordre du pays ({MAPS_COUNTRIES[country].label}, réglé dans Réglages › Intégrations)
         </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="radio"
+            checked={ownOrder}
+            onChange={() => {
+              setOwnOrder(true);
+              setSel(shown);
+            }}
+          />
+          Choisir les sources et leur ordre pour cette liste
+        </label>
+        <SourceOrderEditor value={shown} onChange={(v) => setSel(v)} connected={connected} disabled={!ownOrder} />
       </fieldset>
 
       {state?.error && <p className="text-sm text-bad">{state.error}</p>}

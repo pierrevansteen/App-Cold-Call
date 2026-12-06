@@ -25,7 +25,7 @@ export interface MapsListRow {
   priority: number;
   completed_at: string | null;
   last_discovery_at: string | null;
-  source_first: string | null;
+  source_order: string[] | null;
 }
 
 export interface MapsProspect {

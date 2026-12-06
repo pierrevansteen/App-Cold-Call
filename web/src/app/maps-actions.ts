@@ -75,7 +75,7 @@ function parseList(form: FormData) {
       enrich_website: form.get("enrich_website") === "on",
       enrich_google: form.get("enrich_google") === "on",
       google_discovery: form.get("google_discovery") === "on",
-      source_first: isDiscoveryProvider(String(form.get("source_first") ?? "")) ? String(form.get("source_first")) : null,
+      source_order: parseSourceOrder(String(form.get("source_order") ?? "")),
     },
   } as const;
 }
@@ -271,6 +271,19 @@ export async function saveGooglePlaces(_prev: Result, form: FormData): Promise<R
     return { ok: true, message: `Clé valide · exemple trouvé : ${test.sample}.` };
   } catch (e) {
     return { error: msg(e) };
+  }
+}
+
+/** Ordre des sources d'une liste (JSON ["osm","serpapi",…]) ; vide = ordre du pays. */
+function parseSourceOrder(raw: string): string[] | null {
+  if (!raw) return null;
+  try {
+    const arr = JSON.parse(raw) as unknown;
+    if (!Array.isArray(arr)) return null;
+    const clean = [...new Set(arr.map(String))].filter((p) => p === "osm" || isDiscoveryProvider(p));
+    return [...clean.filter((p) => p === "osm"), ...clean.filter((p) => p !== "osm")];
+  } catch {
+    return null;
   }
 }
 
