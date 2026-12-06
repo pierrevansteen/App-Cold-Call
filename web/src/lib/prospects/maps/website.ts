@@ -74,9 +74,18 @@ function decodeCfEmail(hex: string) {
   return out;
 }
 
+/** decodeURIComponent qui ne plante pas sur un « % » mal formé (fréquent dans les liens mailto: / tel:). */
+function safeDecode(s: string) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 function extract(html: string, siteHost: string): WebsiteContact {
   const emails = new Set<string>();
-  for (const m of html.matchAll(/mailto:([^"'?>\s]+)/gi)) emails.add(decodeURIComponent(m[1]).toLowerCase());
+  for (const m of html.matchAll(/mailto:([^"'?>\s]+)/gi)) emails.add(safeDecode(m[1]).toLowerCase());
   for (const m of html.matchAll(/data-cfemail="([0-9a-f]+)"/gi)) emails.add(decodeCfEmail(m[1]).toLowerCase());
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ");
   for (const m of text.matchAll(EMAIL_RE)) emails.add(m[0].toLowerCase());
@@ -87,7 +96,7 @@ function extract(html: string, siteHost: string): WebsiteContact {
   valid.sort((a, b) => score(b, root) - score(a, root));
 
   const phones: string[] = [];
-  for (const m of html.matchAll(/href=["']tel:([^"']+)["']/gi)) phones.push(decodeURIComponent(m[1]));
+  for (const m of html.matchAll(/href=["']tel:([^"']+)["']/gi)) phones.push(safeDecode(m[1]));
   if (!phones.length) {
     // Formats BE/FR/CH/LU/MA : +32 4 123 45 67, 04/123.45.67, 01 23 45 67 89, +41 22 123 45 67…
     const re = /(?:\+|00)(?:32|33|41|352|212)[\s./-]?\(?0?\)?[\s./-]?\d{1,3}(?:[\s./-]?\d{2,3}){2,4}|\b0\d{1,3}[\s./-]?\d{2,3}(?:[\s./-]?\d{2}){2,3}\b/g;
@@ -96,6 +105,15 @@ function extract(html: string, siteHost: string): WebsiteContact {
   const phone = phones.map((p) => p.trim()).find((p) => p.replace(/\D/g, "").length >= 9) ?? null;
 
   return { phone, email: valid[0] ?? null };
+}
+
+/** Une page illisible ne doit jamais faire échouer l'enrichissement de l'établissement. */
+export function safeExtract(html: string, siteHost: string): WebsiteContact {
+  try {
+    return extract(html, siteHost);
+  } catch {
+    return { phone: null, email: null };
+  }
 }
 
 function score(email: string, root: string) {
@@ -125,7 +143,7 @@ export async function findContactOnWebsite(website: string, fallback?: (url: str
     home = await fallback(base.toString()).catch(() => null);
     viaFallback = !!home;
   }
-  if (home) Object.assign(result, pickMissing(result, extract(home, base.hostname)));
+  if (home) Object.assign(result, pickMissing(result, safeExtract(home, base.hostname)));
   if (result.phone && result.email) return result;
 
   // Lien « contact » trouvé sur l'accueil, sinon chemins habituels
@@ -141,7 +159,7 @@ export async function findContactOnWebsite(website: string, fallback?: (url: str
     if (new URL(url).hostname !== base.hostname) continue;
     const html = viaFallback ? await fallback!(url).catch(() => null) : await getHtml(url);
     if (!html) continue;
-    Object.assign(result, pickMissing(result, extract(html, base.hostname)));
+    Object.assign(result, pickMissing(result, safeExtract(html, base.hostname)));
     if (result.phone && result.email) break;
     if (viaFallback) break; // une seule page de contact payante
   }
