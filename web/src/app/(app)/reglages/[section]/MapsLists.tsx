@@ -5,7 +5,7 @@ import { MAPS_COUNTRIES, zoneLabel } from "@/lib/prospects/maps/zones";
 import { getMapsSourceStatus, mapsListProgress, type MapsListRow } from "@/lib/prospects/maps/data";
 import { MapsRefreshButton } from "../../prospects-maps/MapsClient";
 import { MapsListForm } from "./MapsListForm";
-import { CONNECTORS, DISCOVERY_LABEL, isDiscoveryProvider, type ConnectorId, type DiscoveryProvider } from "@/lib/prospects/maps/connectors-meta";
+import { CONNECTORS, SOURCE_LABEL, isSourceKey, type ConnectorId, type DiscoveryProvider } from "@/lib/prospects/maps/connectors-meta";
 import { MapsListActions, MapsPriorityButtons } from "./MapsListActions";
 
 /** Listes « Maps » (Réglages › Listes de prospection), sous les listes Recrutement. */
@@ -76,7 +76,7 @@ export async function MapsLists({ wsId, lists, sp }: { wsId: string; lists: Maps
               <div className="mt-0.5 text-xs text-muted">
                 Sources :{" "}
                 {l.source_order
-                  ? [...(l.source_order.includes("osm") ? ["OpenStreetMap"] : []), ...l.source_order.filter(isDiscoveryProvider).map((p) => DISCOVERY_LABEL[p])].join(" → ") || "aucune"
+                  ? l.source_order.filter(isSourceKey).map((p) => SOURCE_LABEL[p]).join(" → ") || "aucune"
                   : `ordre du pays (${MAPS_COUNTRIES[l.country]?.label ?? l.country})`}
               </div>
               </div>
