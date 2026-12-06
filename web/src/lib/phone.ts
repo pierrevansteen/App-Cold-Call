@@ -2,17 +2,20 @@
  * Type d'un numéro de téléphone (mobile / fixe) selon les plans de numérotation officiels.
  * Pays couverts : France, Belgique, Suisse, Luxembourg, Maroc. Autres pays ou numéros spéciaux (0800, 08…) : « autre ».
  *
- * ⚠️ La même logique existe côté base (fonction SQL public.phone_kind, migrations 0015 et 0016) pour filtrer
+ * ⚠️ La même logique existe côté base (fonction SQL public.phone_kind, migrations 0015, 0016 et 0021) pour filtrer
  * les prospects Maps : toute modification ici doit y être reportée (tests/phone.test.ts liste les cas).
  */
 export type PhoneKind = "mobile" | "fixe" | "autre";
 
 const CC: Record<string, string> = { fr: "33", be: "32", ch: "41", lu: "352", ma: "212" };
+/** Longueur du numéro national sans le 0 (pour reconnaître « 33146454066 », écrit sans le +). */
+const NSN: Record<string, number[]> = { fr: [9], be: [8, 9], ch: [9], ma: [9] };
 
 /** Numéro au format international sans « + » (ex. 33612345678), ou null s'il est illisible. */
 export function toInternational(raw: string | null | undefined, country?: string | null): string | null {
   if (!raw) return null;
-  let s = raw.split(/[;,/]| ou /i)[0].replace(/\(0\)/g, "").trim();
+  // « T: +39… », « Tél. 01… » : on ignore l'étiquette devant le numéro
+  let s = raw.split(/[;,/]| ou /i)[0].replace(/\(0\)/g, "").trim().replace(/^[^\d+]+/, "");
   const plus = s.startsWith("+");
   s = s.replace(/\D/g, "");
   if (!s) return null;
@@ -21,7 +24,10 @@ export function toInternational(raw: string | null | undefined, country?: string
   const cc = CC[(country ?? "").toLowerCase()];
   if (!cc) return null;
   if (cc === "352") return s.startsWith("352") && s.length > 9 ? s : `352${s}`; // pas de 0 national au Luxembourg
-  return s.startsWith("0") ? `${cc}${s.slice(1)}` : null;
+  if (s.startsWith("0")) return `${cc}${s.slice(1)}`;
+  // Indicatif du pays écrit sans « + » ni « 00 » (33146454066, 33-3-80-90-53-53)
+  const c = (country ?? "").toLowerCase();
+  return s.startsWith(cc) && NSN[c]?.includes(s.length - cc.length) ? s : null;
 }
 
 export function phoneKind(raw: string | null | undefined, country?: string | null): PhoneKind | null {

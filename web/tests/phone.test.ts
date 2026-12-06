@@ -27,6 +27,12 @@ export const CASES: [string, string | null, string | null][] = [
   ["+352 691 234 567", null, "mobile"],
   ["+352 26 12 34 56", null, "fixe"],
   ["44 55 66", "lu", "fixe"],
+  // Formats mal écrits
+  ["33146454066", "fr", "fixe"],
+  ["33-3-80-90-53-53", "fr", "fixe"],
+  ["T:+3906699811", "fr", "autre"],
+  ["Tél. 06 12 34 56 78", "fr", "mobile"],
+  ["32470123456", "be", "mobile"],
   // Maroc
   ["06 61 23 45 67", "ma", "mobile"],
   ["+212 7 01 23 45 67", null, "mobile"],

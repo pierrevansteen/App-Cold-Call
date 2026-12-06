@@ -74,6 +74,7 @@ export async function MapsLists({ wsId, lists, sp }: { wsId: string; lists: Maps
                   .join(" · ")}
               </div>
               <div className="mt-0.5 text-xs text-muted">
+                {l.phone_only && <span className="font-medium text-ink-2">Avec téléphone uniquement · </span>}
                 Sources :{" "}
                 {l.source_order
                   ? l.source_order.filter(isSourceKey).map((p) => SOURCE_LABEL[p]).join(" → ") || "aucune"
