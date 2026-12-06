@@ -612,6 +612,7 @@ export async function enrichPending(workspaceId: string, opts: { deadline: numbe
     done++;
   };
 
+  let lastBatch = "";
   while (Date.now() < opts.deadline) {
     let q = db
       .from("maps_prospects")
@@ -626,7 +627,20 @@ export async function enrichPending(workspaceId: string, opts: { deadline: numbe
     if (!rows?.length) break;
     // Sites web lus en parallèle (petits lots), Google reste dans le quota grâce au compteur
     for (let i = 0; i < rows.length && Date.now() < opts.deadline; i += WEBSITE_CONCURRENCY)
-      await Promise.all((rows.slice(i, i + WEBSITE_CONCURRENCY) as PendingRow[]).map((r) => enrichOne(r).catch((e) => console.error("enrichOne", e))));
+      await Promise.all(
+        (rows.slice(i, i + WEBSITE_CONCURRENCY) as PendingRow[]).map((r) =>
+          enrichOne(r).catch(async (e) => {
+            // Erreur inattendue : la fiche est marquée « échec » pour ne pas être reprise en boucle
+            // (sinon elle bloquerait l'exécution entière et les listes suivantes)
+            console.error("enrichOne", r.id, e);
+            await db.from("maps_prospects").update({ enrich_status: "failed", enriched_at: new Date().toISOString() }).eq("id", r.id);
+          }),
+        ),
+      );
+    // Garde-fou : si le même lot revient sans avoir avancé, on arrête
+    const sig = rows.map((r) => `${r.id}:${r.enriched_at ?? ""}`).join(",");
+    if (sig === lastBatch) break;
+    lastBatch = sig;
   }
   await google.save();
   await google.warnIfExhausted();
@@ -910,8 +924,12 @@ export async function autoSourceWorkspace(workspaceId: string, opts: { deadline:
   const report: { id: string; name: string; searched?: number; error?: string; completed: boolean }[] = [];
 
   const ordered = [...lists.filter((l) => !l.completed_at), ...lists.filter((l) => l.completed_at)];
-  for (const list of ordered) {
+  for (const [i, list] of ordered.entries()) {
     if (Date.now() > opts.deadline - 15_000) break;
+    // Chaque liste a sa part du temps restant : une liste longue (milliers de sites à lire) ne bloque plus les suivantes.
+    // Ce qu'elle n'a pas fini reprend à la prochaine exécution ; le temps qu'une liste n'utilise pas revient aux suivantes.
+    const pendingLists = ordered.slice(i).filter((l) => !l.completed_at).length || 1;
+    const listDeadline = Math.min(opts.deadline, Date.now() + Math.max(30_000, (opts.deadline - Date.now()) / pendingLists));
     const discoveryConnected = (await loadDiscoverySources(db, workspaceId)).anyConnected;
     const r: (typeof report)[number] = { id: list.id, name: list.name, completed: false };
     report.push(r);
@@ -933,8 +951,10 @@ export async function autoSourceWorkspace(workspaceId: string, opts: { deadline:
       continue;
     }
 
-    await enrichPending(workspaceId, { deadline: opts.deadline - 10_000, listId: list.id }, db);
-    if (Date.now() < opts.deadline - 10_000) await discoverExhaustedLists(workspaceId, { deadline: opts.deadline - 5_000, listId: list.id }, db);
+    // Découverte d'abord pour une liste vide ou épuisée (quota des connecteurs, rapide), puis lecture des sites
+    if (Date.now() < listDeadline - 10_000) await discoverExhaustedLists(workspaceId, { deadline: listDeadline - 5_000, listId: list.id }, db);
+    await enrichPending(workspaceId, { deadline: listDeadline - 10_000, listId: list.id }, db);
+    if (Date.now() < listDeadline - 10_000) await discoverExhaustedLists(workspaceId, { deadline: listDeadline - 5_000, listId: list.id }, db);
     r.completed = await refreshCompletion(db, list, discoveryConnected);
   }
   return report;
