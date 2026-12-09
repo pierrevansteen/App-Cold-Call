@@ -102,7 +102,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
           </div>
 
           {view === "kanban" ? (
-            <RecruitmentKanban rows={rows} listName={listName} whatsapp={v.whatsapp} />
+            <RecruitmentKanban rows={rows} listName={listName} whatsapp={v.whatsapp} waApi={v.wa.enabled} />
           ) : (
 
           <div className="card overflow-hidden">
@@ -144,7 +144,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
                                 <th className="px-3 py-2 font-semibold">LinkedIn</th>
                               </tr>
                             </thead>
-                            <tbody>{contacts.map((ct) => <ContactRow key={ct.id} c={ct} companyId={c.id} country={c.country ?? o.country} whatsapp={v.whatsapp} />)}</tbody>
+                            <tbody>{contacts.map((ct) => <ContactRow key={ct.id} c={ct} companyId={c.id} country={c.country ?? o.country} whatsapp={v.whatsapp} waApi={v.wa.enabled} />)}</tbody>
                           </table>
                         </div>
                       ) : (
@@ -185,7 +185,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
                     <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
                       {!isDemo && <StatusSelect companyId={c.id} status={c.status} />}
                       {!isDemo && <NotesButton source="recrutement" id={c.id} name={c.name} className="btn btn-ghost" />}
-                      {!isDemo && <CompanyComposer companyId={c.id} name={c.name} contacts={contacts} country={c.country ?? o.country} whatsapp={v.whatsapp} />}
+                      {!isDemo && <CompanyComposer companyId={c.id} name={c.name} contacts={contacts} country={c.country ?? o.country} whatsapp={v.whatsapp} waApi={v.wa.enabled} />}
                       <Link href={`/prospects/${c.id}`} className="btn btn-ghost">Fiche entreprise et historique</Link>
                     </div>
                   </div>
@@ -201,7 +201,7 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
 }
 
 /** Kanban Recrutement : une carte par entreprise (le statut est porté par l'entreprise), avec ses offres et ses contacts. */
-function RecruitmentKanban({ rows, listName, whatsapp }: { rows: OfferRow[]; listName: Record<string, string>; whatsapp: string | null }) {
+function RecruitmentKanban({ rows, listName, whatsapp, waApi }: { rows: OfferRow[]; listName: Record<string, string>; whatsapp: string | null; waApi: boolean }) {
   const byCompany = new Map<string, OfferRow[]>();
   for (const r of rows) byCompany.set(r.company.id, [...(byCompany.get(r.company.id) ?? []), r]);
   const counts: Record<string, number> = {};
@@ -226,7 +226,7 @@ function RecruitmentKanban({ rows, listName, whatsapp }: { rows: OfferRow[]; lis
           <div className="mt-1.5 text-xs text-muted">
             {contacts.length ? `${contacts.length} contact${contacts.length > 1 ? "s" : ""} · ${emails} e-mail${emails > 1 ? "s" : ""} · ${phones} tél.` : "Contact à trouver"}
           </div>
-          <div className="mt-1.5"><CompanyComposer companyId={c.id} name={c.name} contacts={contacts} country={c.country ?? offers[0].offer.country} whatsapp={whatsapp} compact /></div>
+          <div className="mt-1.5"><CompanyComposer companyId={c.id} name={c.name} contacts={contacts} country={c.country ?? offers[0].offer.country} whatsapp={whatsapp} waApi={waApi} compact /></div>
         </>
       ),
     };
@@ -235,7 +235,7 @@ function RecruitmentKanban({ rows, listName, whatsapp }: { rows: OfferRow[]; lis
   return <Kanban kind="recrutement" cards={cards} counts={counts} perColumn={Number.MAX_SAFE_INTEGER} />;
 }
 
-function ContactRow({ c, companyId, country, whatsapp }: { c: ProspectContact; companyId: string; country: string | null; whatsapp: string | null }) {
+function ContactRow({ c, companyId, country, whatsapp, waApi }: { c: ProspectContact; companyId: string; country: string | null; whatsapp: string | null; waApi: boolean }) {
   const phone = c.mobile || c.phone;
   const hidden = !c.revealed && !phone && !c.email;
   return (
@@ -253,8 +253,8 @@ function ContactRow({ c, companyId, country, whatsapp }: { c: ProspectContact; c
             {phone && <PhoneKindChip phone={phone} country={country} />}
             {c.mobile && c.phone && c.phone !== c.mobile && <div className="text-xs text-muted">{c.phone}</div>}
             <div className="mt-1 flex flex-wrap gap-1.5">
-              <ContactActions phone={pickPhone(c, country)} email={c.email} country={country} whatsapp={whatsapp} compact />
-              <MessageComposer source="recrutement" prospectId={companyId} contactId={c.id} prospectName={c.full_name} phone={pickPhone(c, country)} email={c.email} country={country} whatsapp={whatsapp} compact />
+              <ContactActions phone={pickPhone(c, country)} email={c.email} country={country} whatsapp={whatsapp} inbox={waApi ? { source: "recrutement", id: companyId, contactId: c.id } : null} compact />
+              <MessageComposer source="recrutement" prospectId={companyId} contactId={c.id} prospectName={c.full_name} phone={pickPhone(c, country)} email={c.email} country={country} whatsapp={whatsapp} waApi={waApi} compact />
             </div>
           </td>
           <td className="px-3 py-2">{c.email ? <a href={`mailto:${c.email}`} className="break-all text-cta hover:underline">{c.email}</a> : <span className="text-muted">—</span>}</td>
@@ -271,7 +271,7 @@ function pickPhone(c: ProspectContact, country: string | null) {
 }
 
 /** « Rédiger avec l'IA » au niveau de l'entreprise : avec le meilleur contact connu, ou sans contact (message à l'entreprise). */
-function CompanyComposer({ companyId, name, contacts, country, whatsapp, compact }: { companyId: string; name: string; contacts: ProspectContact[]; country: string | null; whatsapp: string | null; compact?: boolean }) {
+function CompanyComposer({ companyId, name, contacts, country, whatsapp, waApi, compact }: { companyId: string; name: string; contacts: ProspectContact[]; country: string | null; whatsapp: string | null; waApi: boolean; compact?: boolean }) {
   const b = bestContact(contacts, country);
-  return <MessageComposer source="recrutement" prospectId={companyId} contactId={b?.id} prospectName={b ? `${b.name} (${name})` : name} phone={b?.phone} email={b?.email} country={country} whatsapp={whatsapp} compact={compact} />;
+  return <MessageComposer source="recrutement" prospectId={companyId} contactId={b?.id} prospectName={b ? `${b.name} (${name})` : name} phone={b?.phone} email={b?.email} country={country} whatsapp={whatsapp} waApi={waApi} compact={compact} />;
 }

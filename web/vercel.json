@@ -12,6 +12,10 @@
     {
       "path": "/api/cron/maps",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/whatsapp",
+      "schedule": "15 8 * * *"
     }
   ]
 }

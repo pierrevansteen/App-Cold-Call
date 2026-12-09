@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTransition } from "react";
-import { IconBriefcase, IconCalendar, IconChart, IconHome, IconMap, IconPhone, IconSettings } from "./icons";
+import { IconBriefcase, IconCalendar, IconChart, IconChat, IconHome, IconMap, IconPhone, IconSettings } from "./icons";
 import { signOut, switchWorkspace } from "@/app/actions";
 import type { Viewer } from "@/lib/types";
 
@@ -11,6 +11,7 @@ const NAV = [
   { href: "/prospects", label: "Prospects - Recrutement", short: "Recrut.", icon: IconBriefcase },
   { href: "/prospects-maps", label: "Prospects - Maps", short: "Maps", icon: IconMap },
   { href: "/agenda", label: "Agenda", icon: IconCalendar },
+  { href: "/whatsapp", label: "WhatsApp", icon: IconChat },
   { href: "/appels", label: "Appels", icon: IconPhone },
   { href: "/analytics", label: "Analytics", icon: IconChart },
 ];
@@ -58,6 +59,11 @@ export function Sidebar({ viewer, onboarding }: { viewer: Viewer; onboarding: { 
             }`}
           >
             <I className="h-4 w-4" /> {label}
+            {href === "/whatsapp" && viewer.wa.unread > 0 && (
+              <span className="ml-auto rounded-full bg-[#1faa59] px-1.5 text-[11px] font-bold leading-5 text-white" aria-label={`${viewer.wa.unread} conversation(s) non lue(s)`}>
+                {viewer.wa.unread > 99 ? "99+" : viewer.wa.unread}
+              </span>
+            )}
           </Link>
         ))}
       </nav>

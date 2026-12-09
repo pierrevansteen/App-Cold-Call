@@ -19,6 +19,8 @@ type Props = {
   country: string | null | undefined;
   /** Numéro WhatsApp connecté par l'utilisateur (null = pas connecté). */
   whatsapp: string | null;
+  /** WhatsApp Business connecté : propose d'ouvrir la conversation dans la boîte de réception de l'app. */
+  waApi?: boolean;
   compact?: boolean;
 };
 
@@ -141,7 +143,20 @@ export function MessageComposer(p: Props) {
                   <a href={mailto} onClick={() => keepCopy("ouvert dans la messagerie")} className="btn btn-primary py-1.5 text-sm">
                     Ouvrir dans ma messagerie{p.email ? "" : " (adresse à compléter)"}
                   </a>
-                ) : p.whatsapp && wa ? (
+                ) : (
+                  <>
+                  {p.waApi && intl && (
+                    <Link
+                      href={`/whatsapp/ouvrir?${new URLSearchParams({ source: p.source, id: p.prospectId, tel: `+${intl}`, ...(p.contactId ? { contact: p.contactId } : {}) })}`}
+                      onClick={() => openWhatsapp("WhatsApp Business (boîte de réception FLUGIA)")}
+                      className="btn py-1.5 text-sm text-white"
+                      style={{ background: "#1faa59" }}
+                      title="Ouvre la conversation dans l'onglet WhatsApp de l'app. Premier contact ou plus de 24 h sans réponse : WhatsApp impose un modèle validé."
+                    >
+                      WhatsApp Business
+                    </Link>
+                  )}
+                  {p.whatsapp && wa ? (
                   <>
                     <a href={wa.app} target="_blank" rel="noopener noreferrer" onClick={() => openWhatsapp("application WhatsApp")} className="btn py-1.5 text-sm text-white" style={{ background: "#1faa59" }} title={`Depuis votre WhatsApp (${p.whatsapp})`}>
                       Ouvrir dans WhatsApp
@@ -150,8 +165,10 @@ export function MessageComposer(p: Props) {
                       WhatsApp Web
                     </a>
                   </>
-                ) : (
-                  <Link href="/reglages/integrations" className="btn btn-ghost py-1.5 text-sm">Connecter mon WhatsApp</Link>
+                  ) : !p.waApi ? (
+                    <Link href="/reglages/integrations" className="btn btn-ghost py-1.5 text-sm">Connecter mon WhatsApp</Link>
+                  ) : null}
+                  </>
                 )}
                 <button
                   type="button"

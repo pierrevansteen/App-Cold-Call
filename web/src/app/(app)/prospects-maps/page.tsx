@@ -138,7 +138,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
               kind="maps"
               perColumn={KANBAN_PER_COLUMN}
               counts={kanban?.counts ?? {}}
-              cards={rows.map((p) => ({ id: p.id, name: p.name, status: p.status, node: <MapsCard p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} whatsapp={v.whatsapp} /> }))}
+              cards={rows.map((p) => ({ id: p.id, name: p.name, status: p.status, node: <MapsCard p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} whatsapp={v.whatsapp} waApi={v.wa.enabled} /> }))}
             />
           ) : (
           <>
@@ -163,7 +163,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
                     </td>
                   </tr>
                 )}
-                {rows.map((p) => <Row key={p.id} p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} whatsapp={v.whatsapp} />)}
+                {rows.map((p) => <Row key={p.id} p={p} lists={p.list_ids.map((id) => listName[id]).filter(Boolean)} whatsapp={v.whatsapp} waApi={v.wa.enabled} />)}
               </tbody>
             </table>
           </div>
@@ -188,7 +188,7 @@ export default async function ProspectsMaps({ searchParams }: { searchParams: Pr
   );
 }
 
-function Row({ p, lists, whatsapp }: { p: MapsProspect; lists: string[]; whatsapp: string | null }) {
+function Row({ p, lists, whatsapp, waApi }: { p: MapsProspect; lists: string[]; whatsapp: string | null; waApi: boolean }) {
   const searching = p.enrich_status === "pending";
   const location = [p.address, [p.postcode, p.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") || (p.region ? zoneLabel(p.region) : "—");
   return (
@@ -213,8 +213,8 @@ function Row({ p, lists, whatsapp }: { p: MapsProspect; lists: string[]; whatsap
       <td className="whitespace-nowrap px-3 py-3">
         <Contact value={p.phone} href={p.phone ? `tel:${p.phone.replace(/[^\d+]/g, "")}` : null} via={p.phone_source} searching={searching} kind={<PhoneKindChip phone={p.phone} country={p.country} />} />
         <div className="mt-1.5 flex flex-wrap gap-1.5">
-          <ContactActions phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} />
-          <MessageComposer source="maps" prospectId={p.id} prospectName={p.name} phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} />
+          <ContactActions phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} inbox={waApi ? { source: "maps", id: p.id } : null} />
+          <MessageComposer source="maps" prospectId={p.id} prospectName={p.name} phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} waApi={waApi} />
         </div>
       </td>
       <td className="px-3 py-3">
@@ -245,7 +245,7 @@ function Contact({ value, href, via, searching, kind }: { value: string | null; 
 }
 
 /** Carte Kanban d'un établissement. */
-function MapsCard({ p, lists, whatsapp }: { p: MapsProspect; lists: string[]; whatsapp: string | null }) {
+function MapsCard({ p, lists, whatsapp, waApi }: { p: MapsProspect; lists: string[]; whatsapp: string | null; waApi: boolean }) {
   const where = [p.postcode, p.city].filter(Boolean).join(" ") || (p.region ? zoneLabel(p.region) : "");
   return (
     <>
@@ -263,8 +263,8 @@ function MapsCard({ p, lists, whatsapp }: { p: MapsProspect; lists: string[]; wh
         {p.email ? <a href={`mailto:${p.email}`} className="block break-all hover:text-cta" draggable={false}>{p.email}</a> : <span className="block text-muted">Pas d&apos;e-mail</span>}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
-        <ContactActions phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} compact />
-        <MessageComposer source="maps" prospectId={p.id} prospectName={p.name} phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} compact />
+        <ContactActions phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} inbox={waApi ? { source: "maps", id: p.id } : null} compact />
+        <MessageComposer source="maps" prospectId={p.id} prospectName={p.name} phone={p.phone} email={p.email} country={p.country} whatsapp={whatsapp} waApi={waApi} compact />
       </div>
       {lists.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{lists.map((n) => <span key={n} className="chip bg-soft text-ink-2">{n}</span>)}</div>}
     </>

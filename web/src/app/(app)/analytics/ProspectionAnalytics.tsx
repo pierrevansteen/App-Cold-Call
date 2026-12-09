@@ -17,10 +17,11 @@ const SOURCES: { key: ProspectSource; label: string }[] = [
 const RANGE: Record<Period, string> = { jour: "30 derniers jours", semaine: "12 dernières semaines", mois: "12 derniers mois" };
 
 /** Onglets Analytics : Prospection (par défaut) | Appels. */
-export function SectionTabs({ current }: { current: "prospection" | "appels" }) {
+export function SectionTabs({ current }: { current: "prospection" | "appels" | "whatsapp" }) {
   const tabs = [
     { key: "prospection", label: "Prospection", href: "/analytics" },
     { key: "appels", label: "Appels réalisés", href: "/analytics?section=appels" },
+    { key: "whatsapp", label: "WhatsApp", href: "/analytics?section=whatsapp" },
   ] as const;
   return (
     <nav className="mb-5 flex gap-6 border-b border-line" aria-label="Sections d'Analytics">
