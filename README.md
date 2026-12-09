@@ -9,6 +9,7 @@ appels/
 │   ├── src/lib/analysis/   Transcription (Deepgram) et analyse IA (Claude, sortie JSON validée par zod)
 │   ├── src/lib/pipeline.ts Traitement d'un appel : transcription → analyse → résultats → notification → CRM
 │   ├── src/lib/integrations/  HubSpot (OAuth + note sur le contact) et Stripe (abonnement, essai 10 appels)
+│   ├── src/lib/whatsapp/   WhatsApp Business : API Meta, webhook, agent IA, campagnes, automatisations
 │   ├── supabase/migrations/   Schéma Postgres, RLS, stockage des enregistrements
 │   └── tests/              Tests unitaires (vitest)
 └── extension/   Extension Chrome (Manifest V3) : capture onglet + micro, envoi à l'API
@@ -27,6 +28,7 @@ appels/
 | Analytics | Taux de closing, raisons de perte, objections et signaux (fréquence, taux de traitement), réponses qui ont marché, signaux manqués, comparaison gagnés / perdus |
 | Réglages | Compte, espace, membres et rôles (lien d'invitation), contexte IA (offres, persona, glossaire, catégories d'objections), intégrations, facturation |
 | Onboarding | 3 appels d'exemple, checklist en 7 étapes, essai de 10 appels |
+| WhatsApp Business | Plusieurs numéros (API Cloud de Meta) attribués aux membres, boîte de réception rattachée aux prospects, agent IA (Claude) avec reprise de main, modèles validés, campagnes, automatisations, Analytics › WhatsApp |
 
 ## Démarrer en local (mode démo)
 
@@ -53,3 +55,33 @@ Sans variables Supabase, l'app tourne en **mode démo** : les 3 appels d'exemple
 - **Consentement** : l'extension rappelle de prévenir l'interlocuteur. Prévoir une mention RGPD (enregistrement, durée de conservation, sous-traitants : Supabase, Deepgram, Anthropic).
 - **Coûts variables** : transcription Deepgram et analyse Claude, à chaque appel.
 - **Pipedrive et Salesforce** sont affichés « bientôt ».
+
+## WhatsApp Business
+
+Onglet **WhatsApp** (menu), **Réglages › WhatsApp** et **Analytics › WhatsApp**. Adapté de [wacrm](https://github.com/ArnasDon/wacrm) (licence MIT, voir `NOTICE.md`).
+
+| Partie | Contenu |
+|---|---|
+| Numéros | Plusieurs numéros par espace, chacun attribué à des membres (les admins voient tout). Jeton Meta chiffré (AES-256-GCM). |
+| Conversations | Messages reçus et envoyés, médias, statuts (envoyé, distribué, lu), rattachement automatique au prospect (Recrutement ou Maps) par son numéro, création d'un prospect pour un numéro inconnu, attribution, notifications. Bouton « Message » des prospects → conversation dans l'app. |
+| Agent IA | Claude répond avec le contexte « IA & analyse », la fiche du prospect, des consignes par numéro et une base de connaissances. Horaires (toujours / hors heures de bureau), plafond de réponses, passage à un humain quand il n'est pas sûr, reprise de main à tout moment. « Suggérer une réponse » pour les commerciaux. |
+| Modèles | Création (soumis à Meta), synchronisation, statut d'approbation. Obligatoires pour écrire en premier ou après 24 h sans message du contact. |
+| Campagnes | Un modèle envoyé à une sélection de prospects (liste Maps, statuts, pays), mobiles uniquement, hors désinscrits et contacts récents, limite d'envois par 24 h, suivi envoyés / lus / réponses. |
+| Automatisations | Déclencheurs : message reçu, premier message, mot-clé, pas de réponse après X jours. Actions : répondre, envoyer un modèle, changer le statut, attribuer, prévenir, mettre l'IA en pause, ajouter une note. Passent avant l'agent IA. |
+| Désinscription | Un contact qui écrit « STOP » n'est plus jamais contacté par une campagne ou une relance. |
+
+### Mise en service
+
+1. **Migrations** `0022` à `0025` (SQL Editor ou `supabase db push`).
+2. **Variables** (Vercel) : `WHATSAPP_VERIFY_TOKEN`, `META_APP_SECRET`, `WHATSAPP_ENCRYPTION_KEY` (`openssl rand -hex 32`, à ne jamais changer ensuite), `ANTHROPIC_API_KEY` (déjà présente), `CRON_SECRET` (déjà présente). Facultatif : `WHATSAPP_AI_MODEL`.
+3. **Meta** (developers.facebook.com › votre app › WhatsApp) :
+   - Configuration › Webhook : URL `https://<domaine>/api/whatsapp/webhook`, jeton de vérification = `WHATSAPP_VERIFY_TOKEN`, cocher le champ **messages** ;
+   - Business Settings › Utilisateurs système : jeton **permanent** avec `whatsapp_business_messaging` et `whatsapp_business_management`.
+4. **Réglages › WhatsApp** : ajouter chaque numéro (Phone Number ID, WhatsApp Business Account ID, jeton), choisir ses membres, régler l'agent IA.
+5. **Tâche planifiée** `/api/cron/whatsapp` (vercel.json, chaque matin) : suite des campagnes, relances, statut des modèles. Sur un plan Vercel Pro, passer à toutes les heures (`0 * * * *`) pour des campagnes plus régulières.
+
+### Points d'attention
+
+- **Règles de Meta** : premier message et relances après 24 h uniquement avec un modèle approuvé (facturé par Meta à chaque conversation ouverte). Envoyer en masse à froid fait baisser la qualité du numéro et peut le faire bloquer : commencer petit, cibler, proposer « STOP ».
+- **RGPD** : mentionner WhatsApp (Meta) et Anthropic comme sous-traitants ; les messages sont conservés dans Supabase.
+- **Coûts variables** : conversations facturées par Meta, réponses de l'agent IA (Claude, modèle Haiku par défaut).

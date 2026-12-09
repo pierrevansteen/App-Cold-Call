@@ -6,6 +6,7 @@ import { fmtTime } from "@/lib/analysis/derive";
 import { VERDICT_LABEL, fmtDate, fmtDuration, pct } from "@/lib/format";
 import { SALES_CALL_TYPE, isSalesCall } from "@/lib/types";
 import { ProspectionAnalytics, SectionTabs } from "./ProspectionAnalytics";
+import { WhatsappAnalytics } from "./WhatsappAnalytics";
 
 const VIEWS = [
   { key: "ensemble", label: "Vue d'ensemble" },
@@ -15,11 +16,12 @@ const VIEWS = [
 ] as const;
 const ALL_TYPES = "tous";
 
-type Search = { section?: string; vue?: string; exemples?: string; type?: string; periode?: string; source?: string };
+type Search = { section?: string; vue?: string; exemples?: string; type?: string; periode?: string; source?: string; jours?: string };
 
 /** Analytics en deux parties : Prospection (par défaut) et Appels (analyse des appels réalisés). */
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
+  if (sp.section === "whatsapp") return <WhatsappAnalytics sp={sp} />;
   return sp.section === "appels" ? <CallsAnalytics sp={sp} /> : <ProspectionAnalytics sp={sp} />;
 }
 

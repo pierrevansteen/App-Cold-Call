@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { IconBell } from "./icons";
 
-type N = { id: string; message: string; call_id: string | null; created_at: string };
+type N = { id: string; message: string; call_id: string | null; link?: string | null; created_at: string };
 
 export function Notifications({ items }: { items: N[] }) {
   const [open, setOpen] = useState(false);
@@ -20,7 +20,7 @@ export function Notifications({ items }: { items: N[] }) {
             <p className="text-sm text-muted">Rien de neuf. Vous serez prévenu dès qu&apos;une analyse est prête.</p>
           ) : (
             items.map((n) => (
-              <Link key={n.id} href={n.call_id ? `/appels/${n.call_id}` : "#"} className="block rounded-lg p-2 text-sm hover:bg-softer">
+              <Link key={n.id} href={n.link ?? (n.call_id ? `/appels/${n.call_id}` : "#")} className="block rounded-lg p-2 text-sm hover:bg-softer">
                 {n.message}
               </Link>
             ))

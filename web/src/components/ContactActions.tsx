@@ -13,6 +13,7 @@ export function ContactActions({
   email,
   country,
   whatsapp,
+  inbox,
   compact = false,
 }: {
   phone: string | null | undefined;
@@ -20,11 +21,29 @@ export function ContactActions({
   country: string | null | undefined;
   /** Numéro WhatsApp connecté par l'utilisateur ; null = pas encore connecté. */
   whatsapp: string | null;
+  /** WhatsApp Business connecté : « Message » ouvre la conversation dans la boîte de réception de l'app. */
+  inbox?: { source: "recrutement" | "maps"; id: string; contactId?: string | null } | null;
   compact?: boolean;
 }) {
   const kind = phoneKind(phone, country);
   const intl = toInternational(phone, country);
   const pill = `inline-flex items-center gap-1 rounded-full border font-semibold whitespace-nowrap ${compact ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-xs"}`;
+
+  if (kind === "mobile" && intl && inbox) {
+    const q = new URLSearchParams({ source: inbox.source, id: inbox.id, tel: `+${intl}`, ...(inbox.contactId ? { contact: inbox.contactId } : {}) });
+    return (
+      <span className="inline-flex flex-wrap gap-1.5">
+        {whatsapp && (
+          <a href={whatsappLinks(intl).app} target="_blank" rel="noopener noreferrer" draggable={false} className={`${pill} border-[#1faa59] bg-white text-[#178a48] hover:bg-[#e9f8ef]`} title={`Ouvre la conversation depuis votre WhatsApp (${whatsapp}) : cliquez ensuite sur l'icône d'appel de WhatsApp`}>
+            <WaIcon /> Appeler
+          </a>
+        )}
+        <Link href={`/whatsapp/ouvrir?${q}`} draggable={false} className={`${pill} border-[#1faa59] bg-[#1faa59] text-white hover:bg-[#178a48]`} title="Écrire depuis WhatsApp Business : la conversation reste dans l'app, rattachée au prospect">
+          <WaIcon /> Message
+        </Link>
+      </span>
+    );
+  }
 
   if (kind === "mobile" && intl) {
     if (!whatsapp)

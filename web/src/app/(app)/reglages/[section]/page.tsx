@@ -7,6 +7,7 @@ import { AddUserForm, UserRowActions } from "./UserManager";
 import { OdooCard } from "./OdooForm";
 import { ProspectSources } from "./ProspectSources";
 import { WhatsappCard } from "./WhatsappCard";
+import { WhatsappSettings } from "@/components/whatsapp/Settings";
 import { getJoobleStatus } from "@/lib/prospects/sources";
 import { getMapsSourceStatus } from "@/lib/prospects/maps/data";
 import { Watchlists } from "./Watchlists";
@@ -23,6 +24,7 @@ const SECTIONS = [
   { key: "ia", label: "IA & analyse" },
   { key: "listes", label: "Listes de prospection" },
   { key: "integrations", label: "Intégrations" },
+  { key: "whatsapp", label: "WhatsApp" },
   { key: "facturation", label: "Facturation" },
 ];
 
@@ -83,6 +85,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
           {section === "ia" && <Ai wsId={v.workspace.id} admin={admin} />}
           {section === "listes" && <Watchlists wsId={v.workspace.id} sp={sp} />}
           {section === "integrations" && <Integrations wsId={v.workspace.id} admin={admin} status={sp.ok ?? sp.erreur} whatsapp={v.whatsapp} />}
+          {section === "whatsapp" && <WhatsappSettings wsId={v.workspace.id} admin={admin} />}
           {section === "facturation" && <Billing wsId={v.workspace.id} plan={v.workspace.plan} limit={v.workspace.trial_calls_limit} admin={admin} ok={!!sp.ok} />}
         </div>
       </div>
@@ -203,6 +206,9 @@ async function Integrations({ wsId, admin, status, whatsapp }: { wsId: string; a
     </Card>
     <Card title="WhatsApp" desc="Votre numéro personnel, utilisé par les boutons WhatsApp des prospects.">
       <WhatsappCard number={whatsapp} disabled={isDemo} />
+      <p className="mt-3 text-xs text-muted">
+        Pour recevoir les messages dans l&apos;app, les rattacher aux prospects et faire répondre l&apos;agent IA : <Link href="/reglages/whatsapp" className="text-cta hover:underline">Réglages › WhatsApp (WhatsApp Business)</Link>.
+      </p>
     </Card>
     <Card title="Prospection" desc="Sources des offres d'emploi et des coordonnées des recruteurs pour la page Prospects.">
       <ProspectSources connected={list.map((i) => i.provider)} admin={admin && !isDemo} jooble={jooble} maps={maps} />

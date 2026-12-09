@@ -13,6 +13,7 @@ import { updateCompany } from "@/app/prospects-actions";
 import { odooBaseUrl, odooRecordUrl } from "@/lib/integrations/odoo";
 import { fmtDate, fmtHour } from "@/lib/format";
 import { ActivityForm, Contacts, DeleteActivity, OdooButton, StatusSelect } from "./ProspectClient";
+import { ProspectConversations } from "@/components/whatsapp/ProspectConversations";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
     <>
       <PageHeader title={c.name} subtitle={<Link href="/prospects" className="hover:text-cta">← Prospects - Recrutement</Link>}>
         <StatusSelect id={c.id} status={c.status} />
-        <MessageComposer source="recrutement" prospectId={c.id} contactId={best?.id} prospectName={best ? `${best.name} (${c.name})` : c.name} phone={best?.phone} email={best?.email} country={c.country} whatsapp={v.whatsapp} />
+        <MessageComposer source="recrutement" prospectId={c.id} contactId={best?.id} prospectName={best ? `${best.name} (${c.name})` : c.name} phone={best?.phone} email={best?.email} country={c.country} whatsapp={v.whatsapp} waApi={v.wa.enabled} />
         {odooUrl && <OdooButton companyId={c.id} synced={!!c.odoo_synced_at} link={odooLink} />}
       </PageHeader>
 
@@ -72,7 +73,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
             </details>
           </section>
 
-          <Contacts companyId={c.id} contacts={contacts} lushaOn={lushaOn} country={c.country} whatsapp={v.whatsapp} />
+          <Contacts companyId={c.id} contacts={contacts} lushaOn={lushaOn} country={c.country} whatsapp={v.whatsapp} waApi={v.wa.enabled} />
 
           <section className="card p-5">
             <h2 className="font-bold">Offres d&apos;emploi ({offers.length})</h2>
@@ -99,6 +100,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
         </div>
 
         <div className="space-y-5">
+          <ProspectConversations wsId={v.workspace.id} source="recrutement" prospectId={c.id} />
           <section className="card p-5">
             <h2 className="mb-3 font-bold">Nouvelle action</h2>
             <ActivityForm companyId={c.id} contacts={contacts.map((x) => ({ id: x.id, full_name: x.full_name }))} />

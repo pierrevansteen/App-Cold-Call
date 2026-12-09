@@ -3,6 +3,7 @@ import { isDemo, supabaseAdmin, supabaseServer } from "./supabase/server";
 import { EXAMPLE_CALLS } from "./demo/examples";
 import { DEFAULT_AI_SETTINGS, normalizeCallTypes, type AiSettings, type Call, type Member, type NextStep, type Viewer } from "./types";
 import type { FollowUpKit } from "./analysis/schema";
+import { waSummary } from "./whatsapp/data";
 
 /**
  * Couche d'accès aux données. Sans variables Supabase, l'app tourne en « mode démo »
@@ -32,6 +33,7 @@ export async function getViewer(): Promise<Viewer | null> {
       workspace: { id: "demo", name: d.wsName, logo_url: null, plan: "trial", trial_calls_limit: 10, subscription_status: null },
       workspaces: [{ id: "demo", name: d.wsName }],
       whatsapp: null,
+      wa: { enabled: false, unread: 0 },
     };
   }
   const sb = await supabaseServer();
@@ -46,13 +48,15 @@ export async function getViewer(): Promise<Viewer | null> {
   const current = (await cookies()).get("ws")?.value;
   const m = memberships.find((x) => (x.workspaces as unknown as { id: string }).id === current) ?? memberships[0];
   const { data: profile } = await sb.from("profiles").select("full_name,whatsapp_number").eq("user_id", auth.user.id).single();
+  const ws = m.workspaces as unknown as Viewer["workspace"];
   return {
     user_id: auth.user.id,
     full_name: profile?.full_name ?? auth.user.email ?? "",
     email: auth.user.email ?? "",
     role: m.role,
     whatsapp: (profile?.whatsapp_number as string | null | undefined) ?? null,
-    workspace: m.workspaces as unknown as Viewer["workspace"],
+    wa: await waSummary(ws.id).catch(() => ({ enabled: false, unread: 0 })),
+    workspace: ws,
     workspaces: memberships.map((x) => {
       const w = x.workspaces as unknown as { id: string; name: string };
       return { id: w.id, name: w.name };
@@ -166,10 +170,10 @@ export async function usedCalls(wsId: string): Promise<number> {
   return count ?? 0;
 }
 
-export async function listNotifications(): Promise<{ id: string; message: string; call_id: string | null; created_at: string }[]> {
+export async function listNotifications(): Promise<{ id: string; message: string; call_id: string | null; link: string | null; created_at: string }[]> {
   if (isDemo) return [];
   const sb = await supabaseServer();
-  const { data } = await sb.from("notifications").select("id,message,call_id,created_at").is("read_at", null).order("created_at", { ascending: false }).limit(20);
+  const { data } = await sb.from("notifications").select("id,message,call_id,link,created_at").is("read_at", null).order("created_at", { ascending: false }).limit(20);
   return data ?? [];
 }
 

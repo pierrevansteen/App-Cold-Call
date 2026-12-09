@@ -76,6 +76,8 @@ export interface Viewer {
   workspaces: Pick<Workspace, "id" | "name">[];
   /** Numéro WhatsApp connecté par l'utilisateur (« +32470123456 »), ou null. */
   whatsapp: string | null;
+  /** WhatsApp Business (API Meta) : au moins un numéro accessible, et conversations non lues. */
+  wa: { enabled: boolean; unread: number };
 }
 
 /** Type d'appel réservé : seuls ces appels alimentent les analytics commerciales. */
