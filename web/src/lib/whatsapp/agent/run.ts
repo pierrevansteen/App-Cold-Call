@@ -54,7 +54,7 @@ async function history(db: Db, conversationId: string): Promise<{ lines: Transcr
 }
 
 async function knowledgeFor(db: Db, number: Pick<WaNumber, "id" | "workspace_id">): Promise<KnowledgeDoc[]> {
-  const { data } = await db.from("wa_knowledge").select("title,content,number_id").eq("workspace_id", number.workspace_id).limit(200);
+  const { data } = await db.from("wa_knowledge").select("title,content,number_id").eq("workspace_id", number.workspace_id).limit(600);
   return (data ?? []).filter((d) => !d.number_id || d.number_id === number.id).map((d) => ({ title: d.title, content: d.content }));
 }
 

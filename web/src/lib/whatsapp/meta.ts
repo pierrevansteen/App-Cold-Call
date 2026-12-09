@@ -3,7 +3,8 @@
  * paramètres nommés (jamais d'ordre à retenir), erreurs Meta conservées et traduites en français.
  */
 
-const GRAPH = "https://graph.facebook.com/v21.0";
+// Version de la Graph API (celle proposée par Meta pour les nouvelles apps ; à relever quand Meta l'annonce obsolète)
+const GRAPH = `https://graph.facebook.com/${process.env.META_GRAPH_VERSION || "v25.0"}`;
 
 export class MetaApiError extends Error {
   constructor(
@@ -41,6 +42,7 @@ async function graph<T>(path: string, init: RequestInit & Creds): Promise<T> {
     } catch {
       /* corps non JSON */
     }
+    console.error("[meta]", init.method ?? "GET", path.split("?")[0], res.status, code, sub, msg, details ?? "");
     throw new MetaApiError(msg, code, sub, res.status, details);
   }
   return (await res.json()) as T;
@@ -70,8 +72,10 @@ export function explainMetaError(e: unknown): string {
     80007: "Limite de requêtes Meta atteinte. Réessayez dans quelques minutes.",
     130429: "Limite de débit Meta atteinte. Réessayez dans quelques minutes.",
   };
-  const base = (e.code != null && known[e.code]) || e.message;
-  return e.details && !known[e.code ?? -1] ? `${base} (${e.details})` : base;
+  // Message d'origine de Meta toujours joint (indispensable pour diagnostiquer un refus)
+  const raw = [e.message, e.details].filter(Boolean).join(" — ");
+  const hint = e.code != null ? known[e.code] : undefined;
+  return hint ? `${hint} [Meta ${e.code}${e.subcode ? `/${e.subcode}` : ""} : ${raw}]` : `Erreur Meta${e.code != null ? ` ${e.code}` : ""} : ${raw}`;
 }
 
 // ───────────── Numéro ─────────────
@@ -80,6 +84,17 @@ export type PhoneInfo = { id: string; display_phone_number?: string; verified_na
 
 export function getPhoneNumber(a: Creds & { phoneNumberId: string }) {
   return graph<PhoneInfo>(`${encodeURIComponent(a.phoneNumberId)}?fields=id,display_phone_number,verified_name,quality_rating`, { accessToken: a.accessToken });
+}
+
+/** App Meta à laquelle appartient le jeton (pour vérifier que c'est bien elle qui est abonnée au compte). */
+export function getTokenApp(a: Creds) {
+  return graph<{ id: string; name?: string }>("app?fields=id,name", { accessToken: a.accessToken });
+}
+
+/** Apps abonnées aux événements du compte WhatsApp Business. */
+export async function getSubscribedApps(a: Creds & { wabaId: string }): Promise<{ id: string; name: string | null }[]> {
+  const r = await graph<{ data?: { whatsapp_business_api_data?: { id?: string; name?: string } }[] }>(`${encodeURIComponent(a.wabaId)}/subscribed_apps`, { accessToken: a.accessToken });
+  return (r.data ?? []).map((d) => ({ id: String(d.whatsapp_business_api_data?.id ?? ""), name: d.whatsapp_business_api_data?.name ?? null })).filter((d) => d.id);
 }
 
 /** Abonne l'app Meta aux événements du compte WhatsApp Business (sinon le webhook ne reçoit rien). */

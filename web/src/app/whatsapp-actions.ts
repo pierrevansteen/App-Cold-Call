@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { getViewer } from "@/lib/data";
 import { isDemo, supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
 import { encryptSecret, hasEncryptionKey } from "@/lib/whatsapp/crypto";
-import { explainMetaError, getPhoneNumber, subscribeWaba } from "@/lib/whatsapp/meta";
+import { explainMetaError, getPhoneNumber } from "@/lib/whatsapp/meta";
+import { checkSubscription, resubscribe } from "@/lib/whatsapp/subscription";
 import { numberWithToken, sendOutbound, WaError } from "@/lib/whatsapp/server";
 import { draftReply } from "@/lib/whatsapp/agent/run";
 import { isContactCountry } from "@/lib/prospects/maps/origins";
@@ -64,12 +65,6 @@ export async function saveWaNumber(_prev: Result, form: FormData): Promise<Resul
     } catch (e) {
       return { error: `Meta refuse la connexion : ${explainMetaError(e)}` };
     }
-    let note = "";
-    try {
-      await subscribeWaba({ accessToken, wabaId });
-    } catch (e) {
-      note = ` Abonnement du webhook à vérifier dans Meta (${explainMetaError(e)}).`;
-    }
     const row = {
       workspace_id: v.workspace.id,
       label,
@@ -94,9 +89,26 @@ export async function saveWaNumber(_prev: Result, form: FormData): Promise<Resul
     if (token) await db.from("wa_number_secrets").upsert({ number_id: numberId, access_token_enc: encryptSecret(token), updated_at: new Date().toISOString() });
     await sb.from("wa_number_members").delete().eq("number_id", numberId!);
     if (members.length) await sb.from("wa_number_members").insert(members.map((user_id) => ({ number_id: numberId, user_id })));
+    // Abonnement du compte WhatsApp à l'app (sans lui, aucun message reçu n'arrive), puis vérification
+    const sub = await resubscribe(db, numberId!);
     revalidatePath("/reglages/whatsapp");
     refreshInbox();
-    return { ok: true, message: `${info.display_phone_number ?? "Numéro"} connecté${info.verified_name ? ` (${info.verified_name})` : ""}.${note}` };
+    const label2 = `${info.display_phone_number ?? "Numéro"} connecté${info.verified_name ? ` (${info.verified_name})` : ""}.`;
+    return sub.ok ? { ok: true, message: `${label2} ${sub.message}` } : { error: `${label2} Attention : ${sub.message}` };
+  } catch (e) {
+    return { error: msg(e) };
+  }
+}
+
+/** Vérifie (ou rétablit) l'abonnement du compte WhatsApp du numéro à l'app Meta. */
+export async function checkWaSubscription(id: string, repair: boolean): Promise<Result> {
+  try {
+    const v = repair ? await admin() : await viewer();
+    const { data } = await (await supabaseServer()).from("wa_numbers").select("id").eq("id", id).eq("workspace_id", v.workspace.id).maybeSingle();
+    if (!data) return { error: "Numéro introuvable." };
+    const r = repair ? await resubscribe(supabaseAdmin(), id) : await checkSubscription(supabaseAdmin(), id);
+    revalidatePath("/reglages/whatsapp");
+    return r.ok ? { ok: true, message: r.message } : { error: r.message };
   } catch (e) {
     return { error: msg(e) };
   }
@@ -167,6 +179,7 @@ export async function saveKnowledge(_prev: Result, form: FormData): Promise<Resu
     const { error } = id ? await sb.from("wa_knowledge").update(row).eq("id", id).eq("workspace_id", v.workspace.id) : await sb.from("wa_knowledge").insert(row);
     if (error) return { error: error.message };
     revalidatePath("/reglages/whatsapp");
+    revalidatePath("/whatsapp/connaissances");
     return { ok: true, message: "Document enregistré." };
   } catch (e) {
     return { error: msg(e) };
@@ -177,6 +190,7 @@ export async function deleteKnowledge(id: string) {
   const v = await admin();
   await (await supabaseServer()).from("wa_knowledge").delete().eq("id", id).eq("workspace_id", v.workspace.id);
   revalidatePath("/reglages/whatsapp");
+    revalidatePath("/whatsapp/connaissances");
 }
 
 // ───────────── Boîte de réception ─────────────

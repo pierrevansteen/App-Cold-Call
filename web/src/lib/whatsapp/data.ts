@@ -169,7 +169,36 @@ export async function listAutomations(wsId: string): Promise<Automation[]> {
 export async function listKnowledge(wsId: string): Promise<{ id: string; number_id: string | null; title: string; content: string; updated_at: string }[]> {
   if (isDemo) return [];
   const sb = await supabaseServer();
-  const { data } = await sb.from("wa_knowledge").select("id,number_id,title,content,updated_at").eq("workspace_id", wsId).order("title");
+  // Textes saisis à la main seulement : les pages de sites et les documents sont listés par source
+  const { data } = await sb.from("wa_knowledge").select("id,number_id,title,content,updated_at").eq("workspace_id", wsId).is("source_id", null).order("title");
+  return data ?? [];
+}
+
+export type KnowledgeSource = {
+  id: string;
+  number_id: string | null;
+  kind: "site" | "fichier";
+  url: string | null;
+  name: string;
+  status: "pending" | "ready" | "error";
+  pages: number;
+  chars: number;
+  last_synced_at: string | null;
+  last_error: string | null;
+};
+
+export async function listKnowledgeSources(wsId: string): Promise<KnowledgeSource[]> {
+  if (isDemo) return [];
+  const sb = await supabaseServer();
+  const { data } = await sb.from("wa_knowledge_sources").select("id,number_id,kind,url,name,status,pages,chars,last_synced_at,last_error").eq("workspace_id", wsId).order("created_at");
+  return (data ?? []) as KnowledgeSource[];
+}
+
+/** Pages lues d'un site (titre et adresse), pour vérifier ce que l'agent connaît. */
+export async function sourcePages(sourceId: string): Promise<{ title: string; url: string | null }[]> {
+  if (isDemo) return [];
+  const sb = await supabaseServer();
+  const { data } = await sb.from("wa_knowledge").select("title,url").eq("source_id", sourceId).order("title").limit(100);
   return data ?? [];
 }
 
