@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useState, useTransition } from "react";
-import { deleteKnowledge, deleteWaNumber, saveAgentSettings, saveKnowledge, saveWaNumber, setWaNumberDisabled } from "@/app/whatsapp-actions";
+import { checkWaSubscription, deleteKnowledge, deleteWaNumber, saveAgentSettings, saveKnowledge, saveWaNumber, setWaNumberDisabled } from "@/app/whatsapp-actions";
 
 type Member = { id: string; name: string };
 type Country = { key: string; label: string };
@@ -127,8 +127,8 @@ export function AgentForm({
           <input type="checkbox" name="ai_enabled" defaultChecked={number.ai_enabled} className="h-4 w-4 accent-[var(--color-cta)]" /> L&apos;agent IA répond automatiquement sur ce numéro
         </label>
         <label className="block space-y-1">
-          <span className="label">Consignes pour ce numéro</span>
-          <span className="block text-xs text-muted">Ton, langue, ce qu&apos;il doit proposer (un appel, une démo, un lien d&apos;agenda), ce qu&apos;il ne doit jamais faire. Le contexte « IA & analyse » de l&apos;espace est déjà inclus.</span>
+          <span className="label">Consignes prioritaires pour ce numéro</span>
+          <span className="block text-xs text-muted">Ton, langue, ce qu&apos;il doit proposer (un appel, une démo, un lien d&apos;agenda), ce qu&apos;il ne doit jamais dire ou faire. Ces consignes l&apos;emportent toujours sur la base de connaissances (site, documents) et sur le contexte « IA & analyse » : par exemple, « Ne communique jamais de prix » est respecté même si les prix figurent sur le site.</span>
           <textarea name="ai_instructions" rows={5} maxLength={4000} defaultValue={number.ai_instructions ?? ""} placeholder={"Ex. : Vouvoie toujours. Propose un appel de 15 minutes avec Pierre (lien : https://…). Ne donne jamais de prix : dis qu'un conseiller rappelle."} className="input text-sm" />
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -216,5 +216,31 @@ export function DeleteKnowledge({ id, title }: { id: string; title: string }) {
     <button type="button" disabled={pending} onClick={() => confirm(`Supprimer « ${title} » ?`) && start(() => deleteKnowledge(id))} className="text-xs font-medium text-muted hover:text-bad">
       Supprimer
     </button>
+  );
+}
+
+/** État de la réception des messages (abonnement du compte WhatsApp à l'app Meta) : vérifier, réabonner. */
+export function SubscriptionStatus({ id, subscribedAt, error, admin }: { id: string; subscribedAt: string | null; error: string | null; admin: boolean }) {
+  const [pending, start] = useTransition();
+  const [info, setInfo] = useState<{ ok: boolean; text: string } | null>(null);
+  const ok = info ? info.ok : !error && !!subscribedAt;
+  const text = info?.text ?? (error ? error : subscribedAt ? "Les messages reçus sont transmis à FLUGIA." : "Réception des messages pas encore vérifiée.");
+  const run = (repair: boolean) =>
+    start(async () => {
+      const r = await checkWaSubscription(id, repair);
+      setInfo({ ok: !!r?.ok, text: r?.message ?? r?.error ?? "" });
+    });
+  return (
+    <div className={`mt-2 rounded-xl px-3 py-2 text-xs ${ok ? "bg-good-bg text-good" : error || info ? "bg-bad-bg text-bad" : "bg-softer text-muted"}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span>
+          <b>{ok ? "Réception des messages : OK" : error || info ? "Réception des messages : bloquée" : "Réception des messages"}</b> · {text}
+        </span>
+        <span className="flex shrink-0 gap-3 font-semibold">
+          <button type="button" disabled={pending} onClick={() => run(false)} className="hover:underline">{pending ? "…" : "Vérifier"}</button>
+          {admin && !ok && <button type="button" disabled={pending} onClick={() => run(true)} className="hover:underline">Réabonner</button>}
+        </span>
+      </div>
+    </div>
   );
 }

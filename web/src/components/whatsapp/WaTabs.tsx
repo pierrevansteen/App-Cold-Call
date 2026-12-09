@@ -5,6 +5,7 @@ const TABS = [
   { key: "campagnes", label: "Campagnes", href: "/whatsapp/campagnes" },
   { key: "modeles", label: "Modèles", href: "/whatsapp/modeles" },
   { key: "automatisations", label: "Automatisations", href: "/whatsapp/automatisations" },
+  { key: "connaissances", label: "Base de connaissances", href: "/whatsapp/connaissances" },
 ] as const;
 
 /** Onglets de la section WhatsApp (même présentation que les sections d'Analytics). */

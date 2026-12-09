@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { listMembers } from "@/lib/data";
 import { isDemo } from "@/lib/supabase/server";
-import { listKnowledge, listNumbersWithMembers } from "@/lib/whatsapp/data";
+import { listNumbersWithMembers } from "@/lib/whatsapp/data";
 import { CONTACT_COUNTRIES } from "@/lib/prospects/maps/origins";
-import { AgentForm, DeleteKnowledge, KnowledgeForm, NumberForm, NumberRowActions } from "./SettingsClient";
+import { AgentForm, NumberForm, NumberRowActions, SubscriptionStatus } from "./SettingsClient";
 
 const QUALITY: Record<string, { label: string; tone: string }> = {
   GREEN: { label: "Qualité élevée", tone: "bg-good-bg text-good" },
@@ -24,7 +24,7 @@ function Card({ title, desc, children }: { title: string; desc?: React.ReactNode
 /** Réglages › WhatsApp : numéros WhatsApp Business, configuration Meta, agent IA par numéro, base de connaissances. */
 export async function WhatsappSettings({ wsId, admin }: { wsId: string; admin: boolean }) {
   if (isDemo) return <Card title="WhatsApp Business"><p className="text-sm text-muted">Indisponible en mode démo : WhatsApp Business a besoin de la base de données.</p></Card>;
-  const [numbers, members, docs] = await Promise.all([listNumbersWithMembers(wsId), listMembers(wsId), listKnowledge(wsId)]);
+  const [numbers, members] = await Promise.all([listNumbersWithMembers(wsId), listMembers(wsId)]);
   const people = members.map((m) => ({ id: m.user_id, name: m.full_name || m.email }));
   const name = Object.fromEntries(people.map((p) => [p.id, p.name]));
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://<votre-domaine>").replace(/\/$/, "");
@@ -68,6 +68,7 @@ export async function WhatsappSettings({ wsId, admin }: { wsId: string; admin: b
                 </div>
                 {admin && <NumberRowActions id={n.id} label={n.label} disabled={n.status === "disabled"} />}
               </div>
+              {n.status !== "disabled" && <SubscriptionStatus id={n.id} subscribedAt={n.subscribed_at} error={n.subscription_error} admin={admin} />}
               {admin && <NumberForm members={people} countries={CONTACT_COUNTRIES} number={n} />}
             </li>
           ))}
@@ -109,29 +110,8 @@ export async function WhatsappSettings({ wsId, admin }: { wsId: string; admin: b
       ))}
 
       {numbers.length > 0 && (
-        <Card title="Base de connaissances de l'agent" desc="Textes que l'agent peut citer : FAQ, offres, conditions, process. Pour chaque message, il reçoit les passages les plus proches de la question. Sans réponse dans ces textes, il passe la main.">
-          <ul className="divide-y divide-line">
-            {docs.map((d) => (
-              <li key={d.id} className="py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-semibold">{d.title}</div>
-                    <div className="text-xs text-muted">
-                      {d.number_id ? (numbers.find((n) => n.id === d.number_id)?.label ?? "Numéro supprimé") : "Tous les numéros"} · {d.content.length.toLocaleString("fr-FR")} caractères
-                    </div>
-                  </div>
-                  {admin && (
-                    <span className="flex items-center gap-3">
-                      <KnowledgeForm numbers={numbers} doc={d} />
-                      <DeleteKnowledge id={d.id} title={d.title} />
-                    </span>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-          {!docs.length && <p className="mb-3 text-sm text-muted">Aucun document. L&apos;agent s&apos;appuie seulement sur le contexte « IA & analyse ».</p>}
-          {admin && <div className="mt-3"><KnowledgeForm numbers={numbers} /></div>}
+        <Card title="Base de connaissances de l'agent" desc="Site internet, documents et textes que l'agent peut utiliser pour répondre.">
+          <Link href="/whatsapp/connaissances" className="btn btn-ghost">Gérer la base de connaissances (WhatsApp › Base de connaissances)</Link>
         </Card>
       )}
     </>

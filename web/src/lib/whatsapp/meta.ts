@@ -82,6 +82,17 @@ export function getPhoneNumber(a: Creds & { phoneNumberId: string }) {
   return graph<PhoneInfo>(`${encodeURIComponent(a.phoneNumberId)}?fields=id,display_phone_number,verified_name,quality_rating`, { accessToken: a.accessToken });
 }
 
+/** App Meta à laquelle appartient le jeton (pour vérifier que c'est bien elle qui est abonnée au compte). */
+export function getTokenApp(a: Creds) {
+  return graph<{ id: string; name?: string }>("app?fields=id,name", { accessToken: a.accessToken });
+}
+
+/** Apps abonnées aux événements du compte WhatsApp Business. */
+export async function getSubscribedApps(a: Creds & { wabaId: string }): Promise<{ id: string; name: string | null }[]> {
+  const r = await graph<{ data?: { whatsapp_business_api_data?: { id?: string; name?: string } }[] }>(`${encodeURIComponent(a.wabaId)}/subscribed_apps`, { accessToken: a.accessToken });
+  return (r.data ?? []).map((d) => ({ id: String(d.whatsapp_business_api_data?.id ?? ""), name: d.whatsapp_business_api_data?.name ?? null })).filter((d) => d.id);
+}
+
 /** Abonne l'app Meta aux événements du compte WhatsApp Business (sinon le webhook ne reçoit rien). */
 export function subscribeWaba(a: Creds & { wabaId: string }) {
   return graph<{ success: boolean }>(`${encodeURIComponent(a.wabaId)}/subscribed_apps`, { method: "POST", accessToken: a.accessToken });

@@ -41,6 +41,9 @@ export interface WaNumber {
   ai_days: number[];
   ai_max_replies: number;
   ai_handoff_to: string | null;
+  /** Dernier abonnement vérifié du compte WhatsApp à l'app Meta, et erreur de la dernière vérification. */
+  subscribed_at: string | null;
+  subscription_error: string | null;
 }
 
 export interface WaConversation {
@@ -68,7 +71,7 @@ export interface WaConversation {
 }
 
 export const NUMBER_COLS =
-  "id,workspace_id,label,phone_number_id,waba_id,display_phone,verified_name,quality_rating,country,status,last_error,ai_enabled,ai_instructions,ai_schedule,ai_hours_start,ai_hours_end,ai_days,ai_max_replies,ai_handoff_to";
+  "id,workspace_id,label,phone_number_id,waba_id,display_phone,verified_name,quality_rating,country,status,last_error,ai_enabled,ai_instructions,ai_schedule,ai_hours_start,ai_hours_end,ai_days,ai_max_replies,ai_handoff_to,subscribed_at,subscription_error";
 
 // ───────────── Numéros ─────────────
 
