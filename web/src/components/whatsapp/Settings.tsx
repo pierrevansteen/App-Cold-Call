@@ -21,20 +21,19 @@ function Card({ title, desc, children }: { title: string; desc?: React.ReactNode
   );
 }
 
-/** Réglages › WhatsApp : numéros WhatsApp Business, configuration Meta, agent IA par numéro, base de connaissances. */
+/** Réglages › WhatsApp : numéros WhatsApp Business, agent IA par numéro, base de connaissances. */
 export async function WhatsappSettings({ wsId, admin }: { wsId: string; admin: boolean }) {
   if (isDemo) return <Card title="WhatsApp Business"><p className="text-sm text-muted">Indisponible en mode démo : WhatsApp Business a besoin de la base de données.</p></Card>;
   const [numbers, members] = await Promise.all([listNumbersWithMembers(wsId), listMembers(wsId)]);
   const people = members.map((m) => ({ id: m.user_id, name: m.full_name || m.email }));
   const name = Object.fromEntries(people.map((p) => [p.id, p.name]));
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://<votre-domaine>").replace(/\/$/, "");
-  const env = {
-    verify: !!process.env.WHATSAPP_VERIFY_TOKEN,
-    secret: !!process.env.META_APP_SECRET,
-    key: /^[0-9a-fA-F]{64}$/.test(process.env.WHATSAPP_ENCRYPTION_KEY ?? ""),
-    ai: !!process.env.ANTHROPIC_API_KEY,
-  };
-  const ok = (b: boolean) => <span className={`chip ${b ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>{b ? "Configuré" : "Manquant"}</span>;
+  // Variables du serveur indispensables (vérifiées sans rien afficher quand tout est en place)
+  const missing = [
+    !process.env.WHATSAPP_VERIFY_TOKEN && "WHATSAPP_VERIFY_TOKEN",
+    !process.env.META_APP_SECRET && "META_APP_SECRET",
+    !/^[0-9a-fA-F]{64}$/.test(process.env.WHATSAPP_ENCRYPTION_KEY ?? "") && "WHATSAPP_ENCRYPTION_KEY",
+    !process.env.ANTHROPIC_API_KEY && "ANTHROPIC_API_KEY",
+  ].filter(Boolean) as string[];
 
   return (
     <>
@@ -76,31 +75,11 @@ export async function WhatsappSettings({ wsId, admin }: { wsId: string; admin: b
         {admin ? <div className="mt-4"><NumberForm members={people} countries={CONTACT_COUNTRIES} /></div> : <p className="mt-4 text-xs text-muted">Seuls les administrateurs connectent des numéros.</p>}
       </Card>
 
-      {admin && (
-        <Card title="Configuration Meta (une fois)" desc="À faire dans votre app Meta (developers.facebook.com › votre app › WhatsApp › Configuration) et dans les variables du serveur.">
-          <ol className="list-decimal space-y-3 pl-5 text-sm">
-            <li>
-              <b>URL de rappel du webhook</b> :{" "}
-              <code className="break-all rounded bg-softer px-1.5 py-0.5 text-xs">{appUrl}/api/whatsapp/webhook</code>
-              <div className="mt-1 text-xs text-muted">Jeton de vérification : la valeur de WHATSAPP_VERIFY_TOKEN. {ok(env.verify)}</div>
-            </li>
-            <li>
-              <b>Champs du webhook</b> à cocher : <code className="rounded bg-softer px-1 text-xs">messages</code> (messages et statuts d&apos;envoi).
-            </li>
-            <li>
-              <b>Clé secrète de l&apos;app</b> (Paramètres › Général › Clé secrète) dans META_APP_SECRET, pour vérifier que les messages viennent bien de Meta. {ok(env.secret)}
-            </li>
-            <li>
-              <b>Clé de chiffrement</b> des jetons dans WHATSAPP_ENCRYPTION_KEY (<code className="rounded bg-softer px-1 text-xs">openssl rand -hex 32</code>). {ok(env.key)}
-            </li>
-            <li>
-              <b>Jeton permanent</b> : Business Settings › Utilisateurs système › Générer un jeton, avec whatsapp_business_messaging et whatsapp_business_management, puis collez-le dans le numéro ci-dessus.
-            </li>
-            <li>
-              <b>Agent IA</b> : ANTHROPIC_API_KEY (déjà utilisée pour l&apos;analyse des appels). {ok(env.ai)}
-            </li>
-          </ol>
-        </Card>
+      {/* Configuration Meta : plus d'explication à l'écran ; une alerte seulement si une variable du serveur manque */}
+      {admin && missing.length > 0 && (
+        <p className="rounded-xl bg-warn-bg p-3 text-sm text-warn">
+          WhatsApp Business : configuration du serveur incomplète ({missing.join(", ")}). Les messages risquent de ne pas être reçus ou envoyés.
+        </p>
       )}
 
       {numbers.map((n) => (
