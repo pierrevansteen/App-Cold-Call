@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTransition } from "react";
-import { IconBriefcase, IconCalendar, IconChart, IconChat, IconHome, IconMap, IconPhone, IconSettings } from "./icons";
+import { IconBriefcase, IconCalendar, IconChart, IconChat, IconComments, IconHome, IconMap, IconPhone, IconSettings } from "./icons";
 import { signOut, switchWorkspace } from "@/app/actions";
 import type { Viewer } from "@/lib/types";
 
@@ -10,6 +10,7 @@ const NAV = [
   { href: "/", label: "Accueil", icon: IconHome },
   { href: "/prospects", label: "Prospects - Recrutement", short: "Recrut.", icon: IconBriefcase },
   { href: "/prospects-maps", label: "Prospects - Maps", short: "Maps", icon: IconMap },
+  { href: "/prospects-facebook", label: "Prospects - Facebook", short: "Facebook", icon: IconComments },
   { href: "/agenda", label: "Agenda", icon: IconCalendar },
   { href: "/whatsapp", label: "WhatsApp", icon: IconChat },
   { href: "/appels", label: "Appels", icon: IconPhone },

@@ -85,3 +85,25 @@ Onglet **WhatsApp** (menu), **Réglages › WhatsApp** et **Analytics › WhatsA
 - **Règles de Meta** : premier message et relances après 24 h uniquement avec un modèle approuvé (facturé par Meta à chaque conversation ouverte). Envoyer en masse à froid fait baisser la qualité du numéro et peut le faire bloquer : commencer petit, cibler, proposer « STOP ».
 - **RGPD** : mentionner WhatsApp (Meta) et Anthropic comme sous-traitants ; les messages sont conservés dans Supabase.
 - **Coûts variables** : conversations facturées par Meta, réponses de l'agent IA (Claude, modèle Haiku par défaut).
+
+## Prospects - Facebook
+
+Onglet **Prospects - Facebook** (menu) et **Réglages › Intégrations › Apify**. On colle l'adresse d'un post Facebook public ; l'app retrouve les entreprises qui l'ont commenté et prépare un premier message, que le commercial valide et envoie lui-même.
+
+| Étape | Contenu |
+|---|---|
+| Extraction | Commentaires du post (réponses comprises, 500 au plus) via l'actor Apify `facebook-comments-scraper` |
+| Tri | Claude ne garde que les pages d'entreprise et les pros qui présentent leur activité ; les particuliers sont écartés et jamais enregistrés |
+| Enrichissement | Recherche Google (actor `google-search-scraper`) : site officiel et page LinkedIn de l'entreprise ; adresse e-mail lue sur le site, **génériques uniquement** (info@, contact@…) |
+| Rédaction | E-mail (avec phrase de désinscription) et note d'invitation LinkedIn, sans jamais mentionner Facebook ni citer le commentaire ; sujet du post et lien à partager facultatifs |
+| Validation | Message modifiable ; « Envoyer par e-mail » ouvre la messagerie, « Copier pour LinkedIn » / « Copier pour le site » copie le texte ; rien n'est envoyé automatiquement |
+
+Reprenable : chaque étape est enregistrée et une exécution Apify en cours est reprise sans être relancée (« Reprendre »).
+
+### Mise en service
+
+1. **Migration** `0027_prospects_facebook.sql`.
+2. **Réglages › Intégrations › Apify** : jeton personnel (console.apify.com › Settings › API & Integrations). Offre gratuite : 5 $ de crédits par mois.
+3. Facultatif : `FACEBOOK_AI_MODEL` (sinon le modèle de rédaction de l'app).
+
+Limites : seuls les posts publics sont lisibles (pas les groupes privés). Le scraping est contraire aux conditions de Meta : utilisez un compte Apify dédié, jamais vos identifiants Facebook.
