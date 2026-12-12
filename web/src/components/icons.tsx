@@ -26,4 +26,5 @@ export const IconMap = ({ className }: P) => base(<><path d="M9 4L3 6v14l6-2 6 2
 export const IconList = ({ className }: P) => base(<><path d="M9 6h11" /><path d="M9 12h11" /><path d="M9 18h11" /><path d="M4.5 6h.01" /><path d="M4.5 12h.01" /><path d="M4.5 18h.01" /></>, className);
 export const IconKanban = ({ className }: P) => base(<><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="9.5" y="4" width="5" height="11" rx="1.5" /><rect x="16" y="4" width="5" height="7" rx="1.5" /></>, className);
 export const IconBriefcase = ({ className }: P) => base(<><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2" /><path d="M3 13h18" /></>, className);
+export const IconComments = ({ className }: P) => base(<><path d="M4 5h12a2 2 0 012 2v6a2 2 0 01-2 2H9l-4 3v-3H4a2 2 0 01-2-2V7a2 2 0 012-2z" /><path d="M18 9h2a2 2 0 012 2v6a2 2 0 01-2 2h-1v3l-4-3h-3" /></>, className);
 export const IconChat = ({ className }: P) => base(<><path d="M21 12a8 8 0 01-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1121 12z" /><path d="M8.5 10.5h7" /><path d="M8.5 13.5h4.5" /></>, className);
